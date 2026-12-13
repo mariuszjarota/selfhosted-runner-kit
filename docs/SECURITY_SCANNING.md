@@ -9,12 +9,12 @@ scanner reports and link to the workflow history.
 
 | Scanner | Purpose | Input and scope |
 |---|---|---|
-| ClamAV | Antivirus / known malware signatures | The checked-out project source tree, recursively, excluding `.git`. Signature updates must succeed before the scan starts. |
+| ClamAV | Antivirus / known malware signatures | The checked-out project source tree, recursively, excluding `.git` and the generated `security-reports` directory. Signature updates must succeed before the scan starts. |
 | GuardDog | Malicious and suspicious PyPI package behavior and metadata | Every resolved package in the disposable Python 3.12 environment installed from `requirements-dev.txt`. This includes the runtime set imported from `requirements.txt` and development dependencies. The resolved versions are scanned, not just the top-level declarations. |
 | pip-audit | Known vulnerabilities disclosed in supported vulnerability databases | `requirements-dev.txt`, including its `requirements.txt` include and transitive dependencies resolved by pip-audit. This is vulnerability analysis, not malware detection. |
 | Trivy | Filesystem vulnerabilities and misconfigurations supported by Trivy | Repository filesystem scan at HIGH and CRITICAL severity. It remains a separate check and is not represented as a PyPI malware scanner. |
 
-The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
+Scanner jobs do not retain checkout credentials. The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
 inside that disposable job environment to resolve the full dependency graph. GuardDog
 then inspects the resolved package versions from a generated requirements file. Scanner
 tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.9.0); ClamAV
