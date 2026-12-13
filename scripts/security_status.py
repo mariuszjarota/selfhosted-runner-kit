@@ -114,8 +114,8 @@ def pip_audit_report(
     try:
         document = json.loads(document_text)
         dependencies = document["dependencies"]
-        if not isinstance(dependencies, list):
-            raise ValueError("pip-audit dependencies must be an array.")
+        if not isinstance(dependencies, list) or not dependencies:
+            raise ValueError("pip-audit returned no dependency records.")
         findings = 0
         for dependency in dependencies:
             if not isinstance(dependency, dict):
