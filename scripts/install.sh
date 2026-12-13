@@ -36,7 +36,9 @@ if [[ ! -f .env ]]; then
   docker compose build panel
   HASH="$(printf '%s' "$MASTER_PASSWORD" | docker run --rm -i --entrypoint python selfhosted-runner-kit:local -c 'import sys; from argon2 import PasswordHasher; print(PasswordHasher().hash(sys.stdin.read()))')"
   unset MASTER_PASSWORD
+  ENC_KEY="$(docker run --rm --entrypoint python selfhosted-runner-kit:local -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
   sed -i "s|^MASTER_PASSWORD_HASH=.*|MASTER_PASSWORD_HASH=$HASH|" .env
+  sed -i "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$ENC_KEY|" .env
 fi
 chmod 600 .env
 docker compose build panel
