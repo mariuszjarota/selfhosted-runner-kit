@@ -108,7 +108,7 @@ jobs:
             python scripts/security_status.py pip-audit \
               --input security-reports/empty.json --output security-reports/dependency-vulnerabilities.json \
               --exit-code 2 --scope "requirements-dev.txt (includes requirements.txt)" \
-              --tool-version "pip-audit 2.9.0" || true
+              --tool-version "pip-audit 2.10.1" || true
             echo "Dependency installation failed (exit code $install_rc)." >&2
             exit 1
           fi
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout --signal=TERM --kill-after=30s 10m uvx --from pip-audit==2.9.0 pip-audit \
+          timeout --signal=TERM --kill-after=30s 10m uvx --from pip-audit==2.10.1 pip-audit \
             --requirement requirements-dev.txt --format=json --progress-spinner off \
             > security-reports/pip-audit.json 2> security-reports/pip-audit.log
           scanner_rc=$?
@@ -156,7 +156,7 @@ jobs:
             --output security-reports/dependency-vulnerabilities.json \
             --exit-code "$scanner_rc" \
             --scope "requirements-dev.txt (includes requirements.txt and resolved transitive dependencies)" \
-            --tool-version "pip-audit 2.9.0"
+            --tool-version "pip-audit 2.10.1"
           report_rc=$?
           if [ "$scanner_rc" -gt 1 ] || [ "$report_rc" -ne 0 ]; then
             exit 1
