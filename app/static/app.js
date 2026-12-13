@@ -1,3 +1,4 @@
+/* Copyright (C) 2026 Mariusz Jarota; SPDX-License-Identifier: GPL-2.0 */
 const $ = (id) => document.getElementById(id);
 async function api(url, options = {}) {
   const response = await fetch(url, {credentials: "same-origin", ...options});
