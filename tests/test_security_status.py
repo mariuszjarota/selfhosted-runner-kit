@@ -1,0 +1,121 @@
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+import json
+from datetime import datetime, timedelta, timezone
+
+from scripts.security_status import (
+    badge_document,
+    clamav_report,
+    guarddog_report,
+    pip_audit_report,
+)
+
+
+def test_clamav_clean_scan_is_passed():
+    report = clamav_report("Infected files: 0\n", 0, "source tree", "ClamAV 1.4")
+    assert report["status"] == "passed"
+    assert report["finding_count"] == 0
+    assert report["completed_at"].endswith("Z")
+
+
+def test_clamav_detection_is_findings_not_execution_failure():
+    report = clamav_report("Infected files: 2\n", 1, "source tree", "ClamAV 1.4")
+    assert report["status"] == "findings"
+    assert report["finding_count"] == 2
+
+
+def test_clamav_database_update_failure_is_failed_without_completion():
+    report = clamav_report("", 2, "source tree", "ClamAV 1.4", "freshclam failed")
+    assert report["status"] == "failed"
+    assert report["completed_at"] is None
+    assert "freshclam failed" in report["error"]
+
+
+def test_clamav_missing_summary_and_inconsistent_exit_are_failed():
+    assert clamav_report("scan interrupted", 0, "source", "1")["status"] == "failed"
+    assert clamav_report("Infected files: 0", 1, "source", "1")["status"] == "failed"
+
+
+def test_guarddog_clean_and_findings_are_distinguished():
+    clean = json.dumps({"version": "2.1.0", "runs": [{"results": []}]})
+    findings = json.dumps({"version": "2.1.0", "runs": [{"results": [{"ruleId": "suspicious"}]}]})
+    assert guarddog_report(clean, 0, "resolved dependencies", "3.2.0")["status"] == "passed"
+    report = guarddog_report(findings, 1, "resolved dependencies", "3.2.0")
+    assert report["status"] == "findings"
+    assert report["finding_count"] == 1
+
+
+def test_guarddog_missing_or_invalid_report_is_failed():
+    assert guarddog_report("", 0, "dependencies", "3.2.0")["status"] == "failed"
+    assert guarddog_report('{"runs":[]}', 0, "dependencies", "3.2.0")["status"] == "failed"
+    assert guarddog_report('{"runs":[{"results":[]}] }', 2, "dependencies", "3.2.0")["status"] == "failed"
+
+
+def test_pip_audit_clean_and_vulnerable_results():
+    clean = json.dumps({"dependencies": [{"name": "example", "version": "1.0", "vulns": []}]})
+    vulnerable = json.dumps({
+        "dependencies": [{"name": "example", "version": "1.0", "vulns": [{"id": "GHSA-test"}]}]
+    })
+    assert pip_audit_report(clean, 0, "runtime and development", "2.9.0")["status"] == "passed"
+    report = pip_audit_report(vulnerable, 1, "runtime and development", "2.9.0")
+    assert report["status"] == "findings"
+    assert report["finding_count"] == 1
+
+
+def test_pip_audit_invalid_or_inconsistent_result_is_failed():
+    assert pip_audit_report("{}", 0, "dependencies", "2.9.0")["status"] == "failed"
+    assert pip_audit_report('{"dependencies":[]}', 1, "dependencies", "2.9.0")["status"] == "failed"
+    assert pip_audit_report("not json", 0, "dependencies", "2.9.0")["status"] == "failed"
+
+
+def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
+    missing = tmp_path / "missing.json"
+    output = tmp_path / "badge.json"
+    badge = badge_document(missing, "ClamAV", output)
+    assert badge["color"] == "lightgrey"
+    assert badge["message"] == "report unavailable"
+
+    old = datetime.now(timezone.utc) - timedelta(days=9)
+    report = {
+        "status": "passed",
+        "checked_at": old.isoformat().replace("+00:00", "Z"),
+        "finding_count": 0,
+    }
+    missing.write_text(json.dumps(report), encoding="utf-8")
+    badge = badge_document(missing, "ClamAV", output)
+    assert badge["message"] == "stale"
+    assert badge["color"] == "lightgrey"
+
+
+def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    base = {
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "finding_count": 3,
+    }
+    report_path.write_text(json.dumps({**base, "status": "findings"}), encoding="utf-8")
+    badge = badge_document(report_path, "GuardDog", output)
+    assert badge["color"] == "orange"
+    assert "3 finding(s)" in badge["message"]
+
+    report_path.write_text(json.dumps({**base, "status": "failed"}), encoding="utf-8")
+    badge = badge_document(report_path, "GuardDog", output)
+    assert badge["color"] == "red"
+    assert badge["message"].startswith("failed")
+
+
+def test_badge_rejects_future_or_timezone_naive_timestamps(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    for timestamp in (
+        (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+        "2026-12-13T10:00:00",
+    ):
+        report_path.write_text(
+            json.dumps({"status": "passed", "checked_at": timestamp, "finding_count": 0}),
+            encoding="utf-8",
+        )
+        badge = badge_document(report_path, "ClamAV", output)
+        assert badge["color"] == "lightgrey"
+        assert badge["message"] == "report unavailable"
