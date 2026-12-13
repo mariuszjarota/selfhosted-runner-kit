@@ -1,0 +1,75 @@
+# Security scanning and public status
+
+The `Security` GitHub Actions workflow runs the repository security checks on pushes to
+`main`, pull requests targeting `main`, manual dispatches, and a weekly schedule
+(Mondays at 04:23 UTC). The three README security badges are generated from the latest
+scanner reports and link to the workflow history.
+
+## Scanner scope
+
+| Scanner | Purpose | Input and scope |
+|---|---|---|
+| ClamAV | Antivirus / known malware signatures | The checked-out project source tree, recursively, excluding `.git`. Signature updates must succeed before the scan starts. |
+| GuardDog | Malicious and suspicious PyPI package behavior and metadata | Every resolved package in the disposable Python 3.12 environment installed from `requirements-dev.txt`. This includes the runtime set imported from `requirements.txt` and development dependencies. The resolved versions are scanned, not just the top-level declarations. |
+| pip-audit | Known vulnerabilities disclosed in supported vulnerability databases | `requirements-dev.txt`, including its `requirements.txt` include and transitive dependencies resolved by pip-audit. This is vulnerability analysis, not malware detection. |
+| Trivy | Filesystem vulnerabilities and misconfigurations supported by Trivy | Repository filesystem scan at HIGH and CRITICAL severity. It remains a separate check and is not represented as a PyPI malware scanner. |
+
+The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
+inside that disposable job environment to resolve the full dependency graph. GuardDog
+then inspects the resolved package versions from a generated requirements file. Scanner
+tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.9.0); ClamAV
+comes from the Ubuntu runner package repositories and its version output includes the
+signature database version.
+
+## Result states and timestamps
+
+Each scanner writes a normalized JSON report with schema version, scanner name, status,
+UTC check timestamp, UTC completion timestamp (only when the scan completed), scope,
+tool version and finding count.
+
+- `passed`: the scanner completed and reported zero findings.
+- `findings`: the scanner completed and reported one or more findings. The workflow
+  fails so findings cannot be mistaken for a successful security gate.
+- `failed`: scanner execution, dependency resolution, signature update, or report
+  validation failed. A failed attempt has a check timestamp but no completion timestamp
+  when the scan itself did not complete.
+- `unknown`: a report is missing, invalid, has an invalid/future timestamp, or is older
+  than 192 hours. Unknown is never rendered as green.
+
+The workflow uploads normalized reports and available scanner output as artifacts for
+30 days. It does not publish the resolved dependency list. A failed or missing artifact
+is represented as unknown/failed rather than a clean result.
+
+## Public badges
+
+The publishing job runs after the scanner jobs, even when a scanner fails. It writes
+three Shields endpoint JSON documents to the dedicated `security-status` branch:
+
+- `clamav.json`
+- `dependency-malware.json`
+- `dependency-vulnerabilities.json`
+
+The README consumes these documents through Shields endpoint badges. The message on
+each badge includes the last attempt timestamp in UTC. The branch is updated only by
+the default-branch workflow; pull-request runs do not publish public status. Status
+documents are generated from the current run's reports and are never hand-edited.
+
+If a badge is grey/unknown, open the linked Security workflow and inspect the latest
+run and its retained artifacts. If it is red/failed, inspect the scanner log and correct
+the execution, update, resolution, or reporting failure before treating the repository
+as scanned. If it reports findings, review the corresponding report, verify whether the
+finding is exploitable or a false positive, update or remove affected dependencies, and
+record any justified exception through the repository's normal security review process.
+Do not suppress a finding by changing the badge or its JSON manually.
+
+## Local validation
+
+Run the report-classification regression tests with the normal project test suite:
+
+```bash
+pytest
+ruff check app tests scripts
+```
+
+The test suite covers clean scans, detections, scanner/update failures, malformed or
+missing reports, inconsistent exit codes, stale reports, and non-green status rendering.
