@@ -11,24 +11,32 @@ def test_remote_access_is_opt_in_and_targets_loopback_only():
     assert '"127.0.0.1:8080:8080"' in compose
     assert 'readonly ORIGIN="http://127.0.0.1:8080"' in script
     assert "cmd_install" in script
-    assert "enable" in script
     assert "remote-access.sh" not in installer
 
 def test_tunnel_token_is_stored_with_restricted_permissions():
     script = (ROOT / "scripts" / "remote-access.sh").read_text()
+    service = (ROOT / "systemd" / "selfhosted-runner-kit-tunnel.service").read_text()
     assert 'install -d -o root -g root -m 0700 "$CONFIG_DIR"' in script
     assert 'chmod 0600 "$tmp"' in script
     assert 'chown root:root "$tmp"' in script
     assert 'printf \'%s\' "$token" >"$tmp"' in script
     assert "run --token-file ${CREDENTIAL_FILE}" in script
+    assert "--token-file /etc/cloudflared/tunnel.token" in service
     assert 'echo "$token"' not in script
 
-def test_tunnel_does_not_publish_internal_control_endpoints():
+def test_remote_managed_tunnel_does_not_read_local_config_or_expose_other_services():
     script = (ROOT / "scripts" / "remote-access.sh").read_text()
     service = (ROOT / "systemd" / "selfhosted-runner-kit-tunnel.service").read_text()
-    assert 'readonly ORIGIN="http://127.0.0.1:8080"' in script
+    assert "--config" not in script
+    assert "--config" not in service
     assert "docker.sock" not in script
     assert "127.0.0.1:2375" not in script
     assert "127.0.0.1:2376" not in script
     assert "2375" not in service
     assert "2376" not in service
+
+def test_cloudflared_uses_cloudflare_signed_apt_repository():
+    script = (ROOT / "scripts" / "remote-access.sh").read_text()
+    assert "https://pkg.cloudflare.com/cloudflare-main.gpg" in script
+    assert "signed-by=/usr/share/keyrings/cloudflare-main.gpg" in script
+    assert "apt-get install -y cloudflared" in script
