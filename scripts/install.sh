@@ -9,7 +9,7 @@ DIR="/opt/selfhosted-runner-kit"
 [[ "${ID:-}" == debian || "${ID:-}" == ubuntu ]] || { echo "Debian/Ubuntu only."; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl gnupg openssl python3
+apt-get install -y ca-certificates curl gnupg openssl python3 util-linux
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
@@ -48,5 +48,9 @@ if grep -q '^TOKEN_ENCRYPTION_KEY=CHANGE_ME' .env || ! grep -q '^TOKEN_ENCRYPTIO
   fi
 fi
 chmod 600 .env
+install -m 0644 systemd/selfhosted-runner-kit-prune.service /etc/systemd/system/
+install -m 0644 systemd/selfhosted-runner-kit-prune.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now selfhosted-runner-kit-prune.timer
 docker compose up -d
 echo "Installed. Use an SSH tunnel to reach http://127.0.0.1:8080. Configure HTTPS before remote exposure."
