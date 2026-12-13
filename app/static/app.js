@@ -23,7 +23,7 @@ async function load() {
     const actions=document.createElement("div");actions.className="actions";
     [["Logs",async()=>{const result=await api("/api/runners/"+runner.id+"/logs");alert(result.logs.slice(-12000));}],
      ["Extend 24h",async()=>{await api("/api/runners/"+runner.id+"/extend",{method:"POST",body:new URLSearchParams({hours:"24"})});await load();}],
-     ["Remove",async()=>{if(confirm("Remove runner and its container?")){const pat=prompt("Optional GitHub PAT to also unregister this runner. Leave blank to remove only the container.");await api("/api/runners/"+runner.id,{method:"DELETE",body:new URLSearchParams({pat:pat||""})});await load();}}]]
+     ["Remove",async()=>{if(confirm("Unregister runner from GitHub and remove its container?")){await api("/api/runners/"+runner.id,{method:"DELETE"});await load();}}]]
     .forEach(([label,action])=>{const button=document.createElement("button");button.textContent=label;button.className="secondary";button.onclick=()=>action().catch(showError);actions.append(button);});
     row.append(details,actions);$("runners").append(row);
   });
