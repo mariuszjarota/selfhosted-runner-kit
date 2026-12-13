@@ -76,9 +76,13 @@ def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
     assert badge["message"] == "report unavailable"
 
     old = datetime.now(timezone.utc) - timedelta(days=9)
+    timestamp = old.isoformat().replace("+00:00", "Z")
     report = {
+        "schema_version": 1,
+        "scanner": "clamav",
         "status": "passed",
-        "checked_at": old.isoformat().replace("+00:00", "Z"),
+        "checked_at": timestamp,
+        "completed_at": timestamp,
         "finding_count": 0,
     }
     missing.write_text(json.dumps(report), encoding="utf-8")
@@ -91,6 +95,8 @@ def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
     report_path = tmp_path / "report.json"
     output = tmp_path / "badge.json"
     base = {
+        "schema_version": 1,
+        "scanner": "guarddog",
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "finding_count": 3,
     }
@@ -113,9 +119,32 @@ def test_badge_rejects_future_or_timezone_naive_timestamps(tmp_path):
         "2026-12-13T10:00:00",
     ):
         report_path.write_text(
-            json.dumps({"status": "passed", "checked_at": timestamp, "finding_count": 0}),
+            json.dumps({
+                "schema_version": 1,
+                "scanner": "clamav",
+                "status": "passed",
+                "checked_at": timestamp,
+                "completed_at": timestamp,
+                "finding_count": 0,
+            }),
             encoding="utf-8",
         )
         badge = badge_document(report_path, "ClamAV", output)
         assert badge["color"] == "lightgrey"
         assert badge["message"] == "report unavailable"
+
+
+
+def test_badge_never_marks_incomplete_clean_report_as_green(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    report_path.write_text(json.dumps({
+        "schema_version": 1,
+        "scanner": "clamav",
+        "status": "passed",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }), encoding="utf-8")
+    badge = badge_document(report_path, "ClamAV", output)
+    assert badge["color"] == "lightgrey"
+    assert badge["message"] == "report unavailable"
