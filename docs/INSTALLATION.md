@@ -36,7 +36,7 @@ On the VPS browse to http://127.0.0.1:8080. From your workstation, create an SSH
 ssh -L 8080:127.0.0.1:8080 user@YOUR_SERVER
 ~~~
 
-Then open http://127.0.0.1:8080 locally. For permanent remote access, configure Nginx/Caddy/Traefik with a valid TLS certificate and proxy to 127.0.0.1:8080. Set COOKIE_SECURE=true when HTTPS is active. Never publish port 8080 directly to the Internet.
+Then open http://127.0.0.1:8080 locally. For guided remote access, use the optional [Cloudflare Tunnel guide](REMOTE_ACCESS.md). The tunnel keeps the panel bound to loopback and requires a Cloudflare Access application and policy. Set COOKIE_SECURE=true for HTTPS browser access. Never publish port 8080 directly to the Internet.
 
 ## Resource sizing
 
