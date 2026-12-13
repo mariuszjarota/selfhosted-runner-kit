@@ -27,17 +27,21 @@ class Store:
               target_url TEXT NOT NULL, github_runner_id INTEGER,
               container_id TEXT NOT NULL, status TEXT NOT NULL,
               created_at TEXT NOT NULL, expires_at TEXT, warned_at TEXT,
-              last_error TEXT, health_failures INTEGER NOT NULL DEFAULT 0
+              last_error TEXT, health_failures INTEGER NOT NULL DEFAULT 0,
+              github_token_enc TEXT
             );
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS issue_dedupe (fingerprint TEXT PRIMARY KEY, created_at TEXT NOT NULL);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(runners)")}
+            if "github_token_enc" not in columns:
+                db.execute("ALTER TABLE runners ADD COLUMN github_token_enc TEXT")
 
     def add_runner(self, item):
         with self.connect() as db:
             db.execute("""INSERT INTO runners
-            (id,name,scope,target_url,github_runner_id,container_id,status,created_at,expires_at)
-            VALUES (:id,:name,:scope,:target_url,:github_runner_id,:container_id,:status,:created_at,:expires_at)""", item)
+            (id,name,scope,target_url,github_runner_id,container_id,status,created_at,expires_at,github_token_enc)
+            VALUES (:id,:name,:scope,:target_url,:github_runner_id,:container_id,:status,:created_at,:expires_at,:github_token_enc)""", item)
 
     def list_runners(self):
         with self.connect() as db:
