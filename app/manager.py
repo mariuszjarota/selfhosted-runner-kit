@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import docker
 from docker.errors import DockerException, NotFound
 from app.config import settings
-from app.github_api import registration_token, unregister_runner
+from app.github_api import registration_token, list_runners, unregister_runner
 from app.notifications import send_email, report_issue
 
 log = logging.getLogger(__name__)
@@ -27,15 +27,21 @@ class RunnerManager:
         token = registration_token(scope, target, pat, settings.github_api_url)
         runner_id = str(uuid.uuid4())
         container_name = "skr-runner-" + runner_id[:8]
-        env = {"REPO_URL": target_url, "RUNNER_TOKEN": token, "RUNNER_NAME": name,
-               "RUNNER_LABELS": labels, "RUNNER_WORKDIR": "_work", "RUNNER_SCOPE": scope}
+        env = {"RUNNER_NAME": name, "RUNNER_TOKEN": token, "LABELS": labels,
+               "RUNNER_WORKDIR": "/_work", "RUNNER_SCOPE": scope, "DISABLE_AUTO_UPDATE": "true"}
+        if scope == "repo":
+            env["REPO_URL"] = target_url
+        elif scope == "org":
+            env["ORG_NAME"] = target
+        else:
+            raise ValueError("Unsupported runner scope.")
         try:
             container = self.client.containers.run(
                 settings.runner_image, name=container_name, detach=True, environment=env,
                 labels={"selfhosted-runner-kit": "true", "skr.id": runner_id},
                 mem_limit=settings.runner_memory_limit, nano_cpus=int(settings.runner_cpus * 1_000_000_000),
                 pids_limit=settings.runner_pids_limit, network="bridge",
-                cap_drop=["ALL"], security_opt=["no-new-privileges:true"],
+                security_opt=["no-new-privileges:true"],
                 tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"})
         except DockerException as exc:
             raise RuntimeError(f"Could not start runner container: {exc}") from exc
@@ -52,10 +58,13 @@ class RunnerManager:
         if not item:
             raise ValueError("Runner not found.")
         errors = []
-        if pat and item["github_runner_id"]:
-            target = item["target_url"].replace("https://github.com/", "")
+        if pat:
+            target = item["target_url"].replace("https://github.com/", "").strip("/")
             try:
-                unregister_runner(item["scope"], target, item["github_runner_id"], pat, settings.github_api_url)
+                matches = [r for r in list_runners(item["scope"], target, pat, settings.github_api_url)
+                           if r.get("name") == item["name"]]
+                if matches:
+                    unregister_runner(item["scope"], target, matches[0]["id"], pat, settings.github_api_url)
             except Exception as exc:
                 errors.append("GitHub unregister failed: " + str(exc))
         try:
