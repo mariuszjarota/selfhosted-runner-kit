@@ -1,0 +1,29 @@
+# Notifications and TTL
+
+## TTL behavior
+
+TTL is a maximum lifetime measured from runner creation, not an idle-time detector. Set a positive number of hours in the Add runner form. MAX_TTL_HOURS controls the maximum. A value of 0 creates a runner with no automatic expiry. Extend 24h moves expiry forward. The background scheduler checks at SCHEDULER_INTERVAL_SECONDS and removes expired containers.
+
+This release removes the Docker container on expiry but does not unregister the GitHub-side runner because the PAT is not stored. Remove the stale registration in GitHub Settings → Actions → Runners. This limitation is intentional to avoid retaining broad credentials.
+
+## SMTP
+
+Set these variables in /opt/selfhosted-runner-kit/.env:
+
+~~~dotenv
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=runner-kit@example.com
+SMTP_PASSWORD=APP_SPECIFIC_PASSWORD
+SMTP_STARTTLS=true
+SMTP_FROM=runner-kit@example.com
+SMTP_TO=admin@example.com
+~~~
+
+For Gmail use smtp.gmail.com, port 587, STARTTLS and an app password where account policy permits it. The application currently supports SMTP with optional STARTTLS, not implicit SMTPS. Restart the panel after editing .env and use Send test email.
+
+Events include runner creation, expiry warning, TTL removal and repeated health failures. Host-level RAM/disk threshold alerts are not implemented in this release; use a host monitoring agent for those signals.
+
+## Optional automated GitHub Issues
+
+Set GITHUB_ISSUES_ENABLED=true, GITHUB_ISSUES_REPOSITORY=owner/repository and GITHUB_ISSUES_TOKEN to a token with Issues read/write access. Runtime issue reporting deduplicates identical fingerprints for 24 hours.
