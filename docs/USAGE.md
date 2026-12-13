@@ -31,7 +31,7 @@ Use labels and architecture matching your runner image/host. Do not run untruste
 
 ## Manage and update
 
-The dashboard shows status, target and expiry. Use Logs, Extend 24h or Remove. Manual unregister from GitHub is not yet automated in this version; remove stale registrations in repository/organization Settings → Actions → Runners.
+The dashboard shows status, target and expiry. Use Logs, Extend 24h or Remove. Removal attempts to unregister the runner from GitHub using the encrypted PAT. If the PAT was revoked or lost its permissions, remove any stale registration manually in repository/organization Settings → Actions → Runners.
 
 ~~~bash
 cd /opt/selfhosted-runner-kit
