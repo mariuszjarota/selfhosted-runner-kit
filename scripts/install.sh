@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIR="/opt/selfhosted-runner-kit"
+[[ $EUID -eq 0 ]] || { echo "Run with sudo."; exit 1; }
+. /etc/os-release
+[[ "${ID:-}" == debian || "${ID:-}" == ubuntu ]] || { echo "Debian/Ubuntu only."; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl gnupg openssl python3
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} $(. /etc/os-release && echo "$VERSION_CODENAME") stable" >/etc/apt/sources.list.d/docker.list
+  apt-get update
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+systemctl enable --now docker
+TOTAL_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
+if (( TOTAL_KB <= 2097152 )) && ! swapon --show | grep -q .; then
+  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+  chmod 600 /swapfile; mkswap /swapfile; swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+fi
+mkdir -p "$DIR/data"
+cp -a "$ROOT/." "$DIR/"
+cd "$DIR"
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+  sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(openssl rand -hex 48)|" .env
+  read -rsp "Set master password (minimum 12 characters): " MASTER_PASSWORD; echo
+  [[ ${#MASTER_PASSWORD} -ge 12 ]] || { echo "Password too short."; exit 1; }
+  docker compose build panel
+  HASH="$(docker run --rm --entrypoint python selfhosted-runner-kit:local -c 'import sys; from argon2 import PasswordHasher; print(PasswordHasher().hash(sys.argv[1]))' "$MASTER_PASSWORD")"
+  unset MASTER_PASSWORD
+  sed -i "s|^MASTER_PASSWORD_HASH=.*|MASTER_PASSWORD_HASH=$HASH|" .env
+  chmod 600 .env
+fi
+docker compose build panel
+docker compose up -d
+echo "Installed. Use an SSH tunnel to reach http://127.0.0.1:8080. Configure HTTPS before remote exposure."
