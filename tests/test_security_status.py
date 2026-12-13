@@ -94,10 +94,12 @@ def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
 def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
     report_path = tmp_path / "report.json"
     output = tmp_path / "badge.json"
+    checked_at = datetime.now(timezone.utc).isoformat()
     base = {
         "schema_version": 1,
         "scanner": "guarddog",
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": checked_at,
+        "completed_at": checked_at,
         "finding_count": 3,
     }
     report_path.write_text(json.dumps({**base, "status": "findings"}), encoding="utf-8")
