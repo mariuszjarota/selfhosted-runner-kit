@@ -143,10 +143,22 @@ cmd_status() {
 
 cmd_rotate() {
   require_root
-  [[ -f "$SERVICE_FILE" ]] || die "Tunnel is not installed."
-  read_token rotate
-  systemctl restart "$SERVICE_NAME"
-  systemctl is-active --quiet "$SERVICE_NAME" || die "Tunnel did not become active; inspect journalctl -u $SERVICE_NAME."
+  [[ -f "$SERVICE_FILE" && -f "$CREDENTIAL_FILE" ]] || die "Tunnel is not installed."
+  local backup
+  backup="$(mktemp "${CONFIG_DIR}/.previous-token.XXXXXX")"
+  chmod 0600 "$backup"
+  cp --preserve=mode,ownership "$CREDENTIAL_FILE" "$backup"
+  if ! read_token rotate; then
+    rm -f "$backup"
+    return 1
+  fi
+  if ! systemctl restart "$SERVICE_NAME" || ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    install -o root -g root -m 0600 "$backup" "$CREDENTIAL_FILE"
+    systemctl restart "$SERVICE_NAME" || true
+    rm -f "$backup"
+    die "New token failed to start the tunnel; previous token restored. Inspect journalctl -u $SERVICE_NAME."
+  fi
+  rm -f "$backup"
   log "New token installed. Confirm tunnel connectivity in Cloudflare before revoking the old token."
 }
 
