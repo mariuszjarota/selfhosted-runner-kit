@@ -44,6 +44,11 @@ def registration_token(scope, target, pat, api_url):
     return api_request("POST", endpoint, pat, api_url)["token"]
 
 
+def list_runners(scope, target, pat, api_url):
+    endpoint = f"/repos/{target}/actions/runners" if scope == "repo" else f"/orgs/{target}/actions/runners"
+    return api_request("GET", endpoint, pat, api_url).get("runners", [])
+
+
 def unregister_runner(scope, target, runner_id, pat, api_url):
     endpoint = f"/repos/{target}/actions/runners/{runner_id}" if scope == "repo" else f"/orgs/{target}/actions/runners/{runner_id}"
     return api_request("DELETE", endpoint, pat, api_url)
