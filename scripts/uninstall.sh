@@ -6,6 +6,9 @@ DIR="/opt/selfhosted-runner-kit"
 [[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
 read -rp "Remove panel and managed runners? [y/N] " answer
 [[ "$answer" == [yY] ]] || exit 0
+if [[ -x "$DIR/scripts/remote-access.sh" ]]; then
+  bash "$DIR/scripts/remote-access.sh" remove || true
+fi
 systemctl disable --now selfhosted-runner-kit-prune.timer 2>/dev/null || true
 rm -f /etc/systemd/system/selfhosted-runner-kit-prune.service /etc/systemd/system/selfhosted-runner-kit-prune.timer
 systemctl daemon-reload
