@@ -57,18 +57,18 @@ def test_pip_audit_clean_and_vulnerable_results():
     vulnerable = json.dumps({
         "dependencies": [{"name": "example", "version": "1.0", "vulns": [{"id": "GHSA-test"}]}]
     })
-    assert pip_audit_report(clean, 0, "runtime and development", "2.9.0")["status"] == "passed"
-    report = pip_audit_report(vulnerable, 1, "runtime and development", "2.9.0")
+    assert pip_audit_report(clean, 0, "runtime and development", "2.10.1")["status"] == "passed"
+    report = pip_audit_report(vulnerable, 1, "runtime and development", "2.10.1")
     assert report["status"] == "findings"
     assert report["finding_count"] == 1
 
 
 def test_pip_audit_invalid_or_inconsistent_result_is_failed():
-    assert pip_audit_report("{}", 0, "dependencies", "2.9.0")["status"] == "failed"
-    assert pip_audit_report('{"dependencies":[]}', 0, "dependencies", "2.9.0")["status"] == "failed"
-    assert pip_audit_report('{"dependencies":[]}', 1, "dependencies", "2.9.0")["status"] == "failed"
-    assert pip_audit_report("not json", 0, "dependencies", "2.9.0")["status"] == "failed"
-    assert pip_audit_report('{"dependencies":[]}', 2, "dependencies", "2.9.0")["status"] == "failed"
+    assert pip_audit_report("{}", 0, "dependencies", "2.10.1")["status"] == "failed"
+    assert pip_audit_report('{"dependencies":[]}', 0, "dependencies", "2.10.1")["status"] == "failed"
+    assert pip_audit_report('{"dependencies":[]}', 1, "dependencies", "2.10.1")["status"] == "failed"
+    assert pip_audit_report("not json", 0, "dependencies", "2.10.1")["status"] == "failed"
+    assert pip_audit_report('{"dependencies":[]}', 2, "dependencies", "2.10.1")["status"] == "failed"
 
 
 def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
