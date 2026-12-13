@@ -22,6 +22,7 @@ def test_tunnel_token_is_stored_with_restricted_permissions():
     assert 'printf \'%s\' "$token" >"$tmp"' in script
     assert "run --token-file ${CREDENTIAL_FILE}" in script
     assert "--token-file /etc/cloudflared/tunnel.token" in service
+    assert "previous token restored" in script
     assert 'echo "$token"' not in script
 
 def test_remote_managed_tunnel_does_not_read_local_config_or_expose_other_services():
