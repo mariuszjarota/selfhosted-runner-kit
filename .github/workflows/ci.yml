@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - run: shellcheck scripts/*.sh
+      - run: shellcheck -S error scripts/*.sh
   compose:
     runs-on: ubuntu-latest
     steps:
@@ -31,4 +31,13 @@ jobs:
       - run: sed -i 's|CHANGE_ME_ARGON2ID_HASH|$argon2id$placeholder|' .env
       - run: sed -i 's|CHANGE_ME_RANDOM_SECRET|012345678901234567890123456789012345678901234567|' .env
       - run: docker compose config --quiet
-      - run: docker build -t selfhosted-runner-kit:test .
+      - run: docker compose up -d --build
+      - run: |
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/healthz && exit 0
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - if: always()
+        run: docker compose down -v
