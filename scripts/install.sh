@@ -32,13 +32,13 @@ if [[ ! -f .env ]]; then
   cp .env.example .env
   sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(openssl rand -hex 48)|" .env
   read -rsp "Set master password (minimum 12 characters): " MASTER_PASSWORD; echo
-  [[ ${#MASTER_PASSWORD} -ge 12 ]] || { echo "Password too short."; exit 1; }
+  [[ ${#MASTER_PASSWORD} -ge 12 ]] || { unset MASTER_PASSWORD; echo "Password too short."; exit 1; }
   docker compose build panel
-  HASH="$(docker run --rm --entrypoint python selfhosted-runner-kit:local -c 'import sys; from argon2 import PasswordHasher; print(PasswordHasher().hash(sys.argv[1]))' "$MASTER_PASSWORD")"
+  HASH="$(printf '%s' "$MASTER_PASSWORD" | docker run --rm -i --entrypoint python selfhosted-runner-kit:local -c 'import sys; from argon2 import PasswordHasher; print(PasswordHasher().hash(sys.stdin.read()))')"
   unset MASTER_PASSWORD
   sed -i "s|^MASTER_PASSWORD_HASH=.*|MASTER_PASSWORD_HASH=$HASH|" .env
-  chmod 600 .env
 fi
+chmod 600 .env
 docker compose build panel
 docker compose up -d
 echo "Installed. Use an SSH tunnel to reach http://127.0.0.1:8080. Configure HTTPS before remote exposure."
