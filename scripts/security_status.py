@@ -33,7 +33,7 @@ def _base_report(
         "schema_version": 1,
         "scanner": scanner,
         "status": status,
-        "checked_at": isoformat(utc_now()),
+        "checked_at": completed_at or isoformat(utc_now()),
         "completed_at": completed_at,
         "scope": scope,
         "tool_version": tool_version or "unknown",
@@ -147,6 +147,10 @@ def badge_document(
             raise ValueError("Unsupported or malformed report schema.")
         if report.get("scanner") not in ("clamav", "guarddog", "pip-audit"):
             raise ValueError("Unknown scanner in report.")
+        if not isinstance(report.get("scope"), str) or not report["scope"].strip():
+            raise ValueError("Report scan scope is missing.")
+        if not isinstance(report.get("tool_version"), str) or not report["tool_version"].strip():
+            raise ValueError("Report tool version is missing.")
         report_status = report.get("status")
         if report_status not in ("passed", "findings", "failed"):
             status, message, color = "unknown", "not checked", "lightgrey"
