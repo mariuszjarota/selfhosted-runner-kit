@@ -9,6 +9,7 @@ from app.config import settings
 from app.github_api import registration_token, list_runners, unregister_runner
 from app.notifications import send_email, report_issue
 from app.security import encrypt_secret, decrypt_secret
+from app.host_health import memory_usage_percent, disk_usage_percent
 
 log = logging.getLogger(__name__)
 
@@ -118,8 +119,37 @@ class RunnerManager:
         except (NotFound, DockerException) as exc:
             return {"status": "missing", "running": False, "restarts": 0, "health": "unknown", "error": str(exc)}
 
+    def check_host_resources(self):
+        current = {
+            "memory": memory_usage_percent(),
+            "disk": disk_usage_percent(settings.data_dir),
+        }
+        limits = {
+            "memory": settings.host_memory_warning_percent,
+            "disk": settings.host_disk_warning_percent,
+        }
+        previous = self.store.setting("resource_alert_state", {"memory": False, "disk": False})
+        next_state = {}
+        for resource, value in current.items():
+            warning = value is not None and value >= limits[resource]
+            next_state[resource] = warning
+            if warning and not previous.get(resource, False):
+                message = f"Host {resource} usage reached {value}% (warning threshold: {limits[resource]}%)."
+                try:
+                    send_email(f"Host {resource} usage warning", message)
+                    report_issue(f"Host {resource} usage warning", message, self.store)
+                except Exception:
+                    log.exception("Host resource warning delivery failed")
+            elif previous.get(resource, False) and not warning:
+                try:
+                    send_email(f"Host {resource} usage recovered", f"Host {resource} usage is now {value}%.")
+                except Exception:
+                    log.exception("Host resource recovery notification failed")
+        self.store.set_setting("resource_alert_state", next_state)
+
     def tick(self):
         now = datetime.now(timezone.utc)
+        self.check_host_resources()
         for item in self.store.list_runners():
             expires = datetime.fromisoformat(item["expires_at"]) if item["expires_at"] else None
             if expires and expires <= now:
