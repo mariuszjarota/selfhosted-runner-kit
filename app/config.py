@@ -24,6 +24,8 @@ class Settings:
     scheduler_interval: int = int(os.getenv("SCHEDULER_INTERVAL_SECONDS", "60"))
     expiry_warning_hours: int = int(os.getenv("EXPIRY_WARNING_HOURS", "2"))
     health_failure_threshold: int = int(os.getenv("HEALTH_FAILURE_THRESHOLD", "3"))
+    host_memory_warning_percent: int = int(os.getenv("HOST_MEMORY_WARNING_PERCENT", "90"))
+    host_disk_warning_percent: int = int(os.getenv("HOST_DISK_WARNING_PERCENT", "90"))
     smtp_host: str = os.getenv("SMTP_HOST", "")
     smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
     smtp_username: str = os.getenv("SMTP_USERNAME", "")
