@@ -16,6 +16,7 @@ def test_clamav_clean_scan_is_passed():
     assert report["status"] == "passed"
     assert report["finding_count"] == 0
     assert report["completed_at"].endswith("Z")
+    assert report["signature_version"] is None
 
 
 def test_clamav_detection_is_findings_not_execution_failure():
@@ -173,3 +174,14 @@ def test_badge_marks_a_valid_zero_finding_report_green(tmp_path):
     badge = badge_document(report_path, "ClamAV", output)
     assert badge["color"] == "brightgreen"
     assert badge["message"].startswith("clean · ")
+
+
+
+def test_clamav_report_extracts_signature_database_version():
+    report = clamav_report(
+        "Infected files: 0",
+        0,
+        "source tree",
+        "ClamAV 1.4.3/28000/Mon Dec 14 00:00:00 2026",
+    )
+    assert report["signature_version"] == "28000/Mon Dec 14 00:00:00 2026"
