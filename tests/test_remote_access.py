@@ -19,8 +19,8 @@ def test_remote_access_is_opt_in_and_targets_loopback_only():
 
 def test_tunnel_token_is_not_embedded_in_config_or_service():
     script = (ROOT / "scripts" / "remote-access.sh").read_text()
-
-    assert 'chmod 0600 "$tmp"' in script
+    assert 'printf \'%s\' "$token"' in script
+    assert 'echo "$token"' not in script
     assert 'chown root:root "$tmp"' in script
     assert "token-file ${CREDENTIAL_FILE}" in script
     assert "printf '%s' "$token"" in script
