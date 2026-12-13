@@ -2,8 +2,9 @@
 
 The `Security` GitHub Actions workflow runs the repository security checks on pushes to
 `main`, pull requests targeting `main`, manual dispatches, and a weekly schedule
-(Mondays at 04:23 UTC). The three README security badges are generated from the latest
-scanner reports and link to the workflow history.
+(Mondays at 04:23 UTC). The three scanner-result badges are generated from the latest reports and link to the
+workflow history. A separate native GitHub Actions badge shows the overall Security
+workflow result, including whether status publication succeeded.
 
 ## Scanner scope
 
