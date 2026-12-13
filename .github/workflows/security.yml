@@ -128,7 +128,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          uvx --from guarddog==3.2.0 guarddog pypi verify \
+          timeout --signal=TERM --kill-after=30s 15m uvx --from guarddog==3.2.0 guarddog --log-level debug pypi verify \
             security-reports/resolved-requirements.txt --output-format sarif \
             > security-reports/guarddog.sarif 2> security-reports/guarddog.log
           scanner_rc=$?
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          uvx --from pip-audit==2.9.0 pip-audit \
+          timeout --signal=TERM --kill-after=30s 10m uvx --from pip-audit==2.9.0 pip-audit \
             --requirement requirements-dev.txt --format=json --progress-spinner off \
             > security-reports/pip-audit.json 2> security-reports/pip-audit.log
           scanner_rc=$?
