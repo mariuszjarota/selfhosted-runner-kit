@@ -41,3 +41,9 @@ def test_cloudflared_uses_cloudflare_signed_apt_repository():
     assert "https://pkg.cloudflare.com/cloudflare-main.gpg" in script
     assert "signed-by=/usr/share/keyrings/cloudflare-main.gpg" in script
     assert "apt-get install -y cloudflared" in script
+
+
+def test_token_rotation_restores_previous_credential_on_failure():
+    script = (ROOT / "scripts" / "remote-access.sh").read_text()
+    assert "cp --preserve=mode,ownership" in script
+    assert "previous token restored" in script
