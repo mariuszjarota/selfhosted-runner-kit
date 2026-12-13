@@ -42,6 +42,7 @@ jobs:
         run: |
           mkdir -p security-reports
           set +e
+          sudo systemctl stop clamav-freshclam || true
           sudo freshclam --stdout > security-reports/freshclam.log 2>&1
           update_rc=$?
           if [ "$update_rc" -ne 0 ]; then
@@ -174,6 +175,7 @@ jobs:
           pattern: security-reports-*
           path: security-reports
           merge-multiple: true
+          if-no-artifact-found: ignore
       - name: Generate freshness-aware Shields endpoint documents
         run: |
           mkdir -p "$RUNNER_TEMP/security-status"
@@ -189,8 +191,6 @@ jobs:
             --output "$RUNNER_TEMP/security-status/dependency-vulnerabilities.json" \
             --label "Dependency vulnerabilities"
       - name: Publish status documents to the dedicated branch
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
