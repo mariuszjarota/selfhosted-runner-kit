@@ -10,7 +10,8 @@ class Settings:
     data_dir: Path = Path(os.getenv("DATA_DIR", "/data"))
     master_password_hash: str = os.getenv("MASTER_PASSWORD_HASH", "")
     session_secret: str = os.getenv("SESSION_SECRET", "")
-    cookie_secure: bool = os.getenv("COOKIE_SECURE", "true").lower() == "true"
+    token_encryption_key: str = os.getenv("TOKEN_ENCRYPTION_KEY", "")
+    cookie_secure: bool = os.getenv("COOKIE_SECURE", "false").lower() == "true"
     session_ttl_hours: int = int(os.getenv("SESSION_TTL_HOURS", "12"))
     default_ttl_hours: int = int(os.getenv("DEFAULT_TTL_HOURS", "24"))
     max_ttl_hours: int = int(os.getenv("MAX_TTL_HOURS", "720"))
@@ -44,6 +45,8 @@ def validate_settings() -> None:
         raise RuntimeError("SESSION_SECRET must contain at least 32 characters.")
     if not settings.master_password_hash.startswith("$argon2"):
         raise RuntimeError("MASTER_PASSWORD_HASH must be a valid Argon2 hash.")
+    if not settings.token_encryption_key:
+        raise RuntimeError("TOKEN_ENCRYPTION_KEY is required.")
     if settings.max_runners < 1 or settings.max_ttl_hours < 1:
         raise RuntimeError("MAX_RUNNERS and MAX_TTL_HOURS must be positive.")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
