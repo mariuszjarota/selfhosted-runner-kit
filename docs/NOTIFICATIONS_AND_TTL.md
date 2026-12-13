@@ -27,3 +27,8 @@ Events include runner creation, expiry warning, TTL removal and repeated health 
 ## Optional automated GitHub Issues
 
 Set GITHUB_ISSUES_ENABLED=true, GITHUB_ISSUES_REPOSITORY=owner/repository and GITHUB_ISSUES_TOKEN to a token with Issues read/write access. Runtime issue reporting deduplicates identical fingerprints for 24 hours.
+
+
+## Host resource alerts
+
+The scheduler reads host memory information from /proc/meminfo and disk usage for the persistent data filesystem. It sends an email on threshold crossing and another when the resource recovers. Configure HOST_MEMORY_WARNING_PERCENT and HOST_DISK_WARNING_PERCENT (defaults: 90). Runtime issue reporting is also attempted when enabled. Containerized /proc visibility and filesystem mounts depend on the host's Docker configuration; validate the reported values on your VPS.
