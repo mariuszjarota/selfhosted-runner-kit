@@ -112,7 +112,10 @@ def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
     assert badge["color"] == "orange"
     assert "3 finding(s)" in badge["message"]
 
-    report_path.write_text(json.dumps({**base, "status": "failed"}), encoding="utf-8")
+    report_path.write_text(
+        json.dumps({**base, "status": "failed", "finding_count": None, "completed_at": None}),
+        encoding="utf-8",
+    )
     badge = badge_document(report_path, "GuardDog", output)
     assert badge["color"] == "red"
     assert badge["message"].startswith("failed")
@@ -159,3 +162,14 @@ def test_badge_never_marks_incomplete_clean_report_as_green(tmp_path):
     badge = badge_document(report_path, "ClamAV", output)
     assert badge["color"] == "lightgrey"
     assert badge["message"] == "report unavailable"
+
+
+
+def test_badge_marks_a_valid_zero_finding_report_green(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    report = clamav_report("Infected files: 0", 0, "source tree", "ClamAV 1.4")
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    badge = badge_document(report_path, "ClamAV", output)
+    assert badge["color"] == "brightgreen"
+    assert badge["message"].startswith("clean · ")
