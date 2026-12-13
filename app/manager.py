@@ -1,0 +1,118 @@
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+import docker
+from docker.errors import DockerException, NotFound
+from app.config import settings
+from app.github_api import registration_token, unregister_runner
+from app.notifications import send_email, report_issue
+
+log = logging.getLogger(__name__)
+
+
+class RunnerManager:
+    def __init__(self, store):
+        self.store = store
+        self.client = docker.from_env()
+
+    def create(self, scope, target, target_url, name, pat, ttl_hours, labels="sk-runner"):
+        if len(self.store.list_runners()) >= settings.max_runners:
+            raise ValueError(f"Runner limit reached (MAX_RUNNERS={settings.max_runners}).")
+        if not name or len(name) > 64 or not all(c.isalnum() or c in "-_" for c in name):
+            raise ValueError("Runner name may contain only letters, numbers, hyphens and underscores.")
+        if ttl_hours and not 1 <= ttl_hours <= settings.max_ttl_hours:
+            raise ValueError(f"TTL must be between 1 and {settings.max_ttl_hours} hours.")
+        token = registration_token(scope, target, pat, settings.github_api_url)
+        runner_id = str(uuid.uuid4())
+        container_name = "skr-runner-" + runner_id[:8]
+        env = {"REPO_URL": target_url, "RUNNER_TOKEN": token, "RUNNER_NAME": name,
+               "RUNNER_LABELS": labels, "RUNNER_WORKDIR": "_work", "RUNNER_SCOPE": scope}
+        try:
+            container = self.client.containers.run(
+                settings.runner_image, name=container_name, detach=True, environment=env,
+                labels={"selfhosted-runner-kit": "true", "skr.id": runner_id},
+                mem_limit=settings.runner_memory_limit, nano_cpus=int(settings.runner_cpus * 1_000_000_000),
+                pids_limit=settings.runner_pids_limit, network="bridge",
+                cap_drop=["ALL"], security_opt=["no-new-privileges:true"],
+                tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"})
+        except DockerException as exc:
+            raise RuntimeError(f"Could not start runner container: {exc}") from exc
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(hours=ttl_hours)).isoformat() if ttl_hours else None
+        self.store.add_runner({"id": runner_id, "name": name, "scope": scope, "target_url": target_url,
+            "github_runner_id": None, "container_id": container.id, "status": "starting",
+            "created_at": now.isoformat(), "expires_at": expires})
+        send_email("Runner created", f"Runner {name} created for {target_url}. Expires: {expires or 'never'}.")
+        return runner_id
+
+    def remove(self, runner_id, pat=None):
+        item = self.store.get_runner(runner_id)
+        if not item:
+            raise ValueError("Runner not found.")
+        errors = []
+        if pat and item["github_runner_id"]:
+            target = item["target_url"].replace("https://github.com/", "")
+            try:
+                unregister_runner(item["scope"], target, item["github_runner_id"], pat, settings.github_api_url)
+            except Exception as exc:
+                errors.append("GitHub unregister failed: " + str(exc))
+        try:
+            self.client.containers.get(item["container_id"]).remove(force=True, v=True)
+        except NotFound:
+            pass
+        except DockerException as exc:
+            errors.append("Docker removal failed: " + str(exc))
+        self.store.delete_runner(runner_id)
+        send_email("Runner removed", f"Runner {item['name']} was removed. " + " ".join(errors))
+        if errors:
+            raise RuntimeError("; ".join(errors))
+        return True
+
+    def logs(self, runner_id, tail=200):
+        item = self.store.get_runner(runner_id)
+        if not item:
+            raise ValueError("Runner not found.")
+        return self.client.containers.get(item["container_id"]).logs(tail=tail, timestamps=True).decode("utf-8", errors="replace")
+
+    def inspect(self, item):
+        try:
+            container = self.client.containers.get(item["container_id"])
+            container.reload()
+            state = container.attrs.get("State", {})
+            return {"status": state.get("Status", "unknown"), "running": state.get("Running", False),
+                    "restarts": state.get("RestartCount", 0), "health": state.get("Health", {}).get("Status", "n/a")}
+        except (NotFound, DockerException) as exc:
+            return {"status": "missing", "running": False, "restarts": 0, "health": "unknown", "error": str(exc)}
+
+    def tick(self):
+        now = datetime.now(timezone.utc)
+        for item in self.store.list_runners():
+            expires = datetime.fromisoformat(item["expires_at"]) if item["expires_at"] else None
+            if expires and expires <= now:
+                try:
+                    self.remove(item["id"])
+                except Exception:
+                    log.exception("TTL cleanup failed for %s", item["name"])
+                continue
+            if expires and not item["warned_at"] and expires - now <= timedelta(hours=settings.expiry_warning_hours):
+                try:
+                    send_email("Runner expiry warning", f"Runner {item['name']} expires at {expires.isoformat()}.")
+                    self.store.update_runner(item["id"], warned_at=now.isoformat())
+                except Exception:
+                    log.exception("Expiry notification failed")
+            health = self.inspect(item)
+            if not health["running"]:
+                failures = int(item["health_failures"]) + 1
+                self.store.update_runner(item["id"], status="unhealthy", health_failures=failures,
+                                         last_error=health.get("error", health["status"]))
+                if failures >= settings.health_failure_threshold:
+                    message = f"Runner {item['name']} failed {failures} health checks. State: {health}"
+                    try:
+                        send_email("Runner health failure", message)
+                        report_issue("Runner health check failed", message, self.store)
+                    except Exception:
+                        log.exception("Health alert delivery failed")
+            else:
+                self.store.update_runner(item["id"], status=health["status"], health_failures=0, last_error="")
