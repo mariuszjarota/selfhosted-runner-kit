@@ -158,7 +158,12 @@ def badge_document(
             if age < timedelta(0):
                 raise ValueError("Report timestamp is in the future.")
             count = report.get("finding_count")
-            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            if report_status == "failed":
+                if count is not None and (
+                    isinstance(count, bool) or not isinstance(count, int) or count < 0
+                ):
+                    raise ValueError("Report finding count is invalid.")
+            elif isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("Report finding count is invalid.")
             if report_status == "passed" and count != 0:
                 raise ValueError("A clean report cannot contain findings.")
@@ -179,7 +184,7 @@ def badge_document(
                     message, color = f"{count} finding(s) · {timestamp}", "orange"
                 else:
                     message, color = f"failed · {timestamp}", "red"
-    except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+    except (AttributeError, OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
         pass
     badge = {"schemaVersion": 1, "label": label, "message": message, "color": color}
     output_path.parent.mkdir(parents=True, exist_ok=True)
