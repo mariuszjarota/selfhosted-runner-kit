@@ -18,14 +18,14 @@ Scanner jobs do not retain checkout credentials. The dependency job uses a GitHu
 inside that disposable job environment to resolve the full dependency graph. GuardDog
 then inspects the resolved package versions from a generated requirements file. Scanner
 tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.9.0); ClamAV
-comes from the Ubuntu runner package repositories and its version output includes the
-signature database version.
+comes from the Ubuntu runner package repositories. The ClamAV report stores its engine
+version and the signature database version separately when the version output exposes it.
 
 ## Result states and timestamps
 
 Each scanner writes a normalized JSON report with schema version, scanner name, status,
 UTC check timestamp, UTC completion timestamp (only when the scan completed), scope,
-tool version and finding count.
+tool version, finding count and (for ClamAV) signature database version when available.
 
 - `passed`: the scanner completed and reported zero findings.
 - `findings`: the scanner completed and reported one or more findings. The workflow
