@@ -8,6 +8,7 @@ from docker.errors import DockerException, NotFound
 from app.config import settings
 from app.github_api import registration_token, list_runners, unregister_runner
 from app.notifications import send_email, report_issue
+from app.security import encrypt_secret, decrypt_secret
 
 log = logging.getLogger(__name__)
 
@@ -20,8 +21,8 @@ class RunnerManager:
     def create(self, scope, target, target_url, name, pat, ttl_hours, labels="sk-runner"):
         if len(self.store.list_runners()) >= settings.max_runners:
             raise ValueError(f"Runner limit reached (MAX_RUNNERS={settings.max_runners}).")
-        if not name or len(name) > 64 or not all(c.isalnum() or c in "-_" for c in name):
-            raise ValueError("Runner name may contain only letters, numbers, hyphens and underscores.")
+        if not name or len(name) > 48 or not all(c.isalnum() or c in "-_" for c in name):
+            raise ValueError("Runner name may contain only letters, numbers, hyphens and underscores (max 48).")
         if ttl_hours and not 1 <= ttl_hours <= settings.max_ttl_hours:
             raise ValueError(f"TTL must be between 1 and {settings.max_ttl_hours} hours.")
         if scope not in {"repo", "org"}:
@@ -51,7 +52,8 @@ class RunnerManager:
         try:
             self.store.add_runner({"id": runner_id, "name": name, "scope": scope, "target_url": target_url,
                 "github_runner_id": None, "container_id": container.id, "status": "starting",
-                "created_at": now.isoformat(), "expires_at": expires})
+                "created_at": now.isoformat(), "expires_at": expires,
+                "github_token_enc": encrypt_secret(pat, settings.token_encryption_key)})
         except Exception:
             container.remove(force=True, v=True)
             raise
@@ -66,13 +68,16 @@ class RunnerManager:
         if not item:
             raise ValueError("Runner not found.")
         errors = []
-        if pat:
+        effective_pat = pat
+        if not effective_pat and item.get("github_token_enc"):
+            effective_pat = decrypt_secret(item["github_token_enc"], settings.token_encryption_key)
+        if effective_pat:
             target = item["target_url"].replace("https://github.com/", "").strip("/")
             try:
-                matches = [r for r in list_runners(item["scope"], target, pat, settings.github_api_url)
+                matches = [r for r in list_runners(item["scope"], target, effective_pat, settings.github_api_url)
                            if r.get("name") == item["name"]]
                 if matches:
-                    unregister_runner(item["scope"], target, matches[0]["id"], pat, settings.github_api_url)
+                    unregister_runner(item["scope"], target, matches[0]["id"], effective_pat, settings.github_api_url)
             except Exception as exc:
                 errors.append("GitHub unregister failed: " + str(exc))
         try:
