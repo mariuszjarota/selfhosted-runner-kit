@@ -1,0 +1,8 @@
+[Unit]
+Description=Prune unused Docker resources for Self-hosted Runner Kit
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/selfhosted-runner-kit/scripts/docker-prune.sh
