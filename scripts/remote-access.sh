@@ -124,8 +124,9 @@ cmd_install() {
   log "Create a Cloudflare Access self-hosted application and an allow policy for your administrators."
   log "Route only your hostname to ${ORIGIN}; do not route Docker, runner, database, or health endpoints."
   log "The panel's own password login remains required; enable TOTP as an additional control."
-  read_token
   install_cloudflared
+  [[ -x /usr/bin/cloudflared ]] || die "Expected executable /usr/bin/cloudflared after package installation."
+  read_token
   write_service
   systemctl enable "$SERVICE_NAME"
   systemctl start "$SERVICE_NAME"
