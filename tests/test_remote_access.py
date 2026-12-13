@@ -30,7 +30,6 @@ def test_tunnel_token_is_stored_with_restricted_permissions():
     assert 'chown root:root "$tmp"' in script
     assert 'printf \'%s\' "$token" > "$tmp"' in script
     assert "--token-file /etc/cloudflared/tunnel.token" in service
-    assert "printf '%s' \"$token\" > \"$tmp\"" in script
     assert 'echo "$token"' not in script
 
 
@@ -59,6 +58,8 @@ def test_token_rotation_restores_previous_credential_on_failure():
     assert "previous token restored" in script
 
 
-def test_project_uninstaller_removes_optional_tunnel_service():
+def test_project_uninstaller_removes_tunnel_service_and_token():
     uninstall = (ROOT / "scripts" / "uninstall.sh").read_text()
-    assert '"$DIR/scripts/remote-access.sh" remove' in uninstall
+    assert "selfhosted-runner-kit-tunnel.service" in uninstall
+    assert 'rm -f /etc/cloudflared/tunnel.token' in uninstall
+    assert "systemctl daemon-reload" in uninstall
