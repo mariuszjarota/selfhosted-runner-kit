@@ -80,6 +80,8 @@ def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
     report = {
         "schema_version": 1,
         "scanner": "clamav",
+        "scope": "source tree",
+        "tool_version": "ClamAV 1.4",
         "status": "passed",
         "checked_at": timestamp,
         "completed_at": timestamp,
@@ -98,6 +100,8 @@ def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
     base = {
         "schema_version": 1,
         "scanner": "guarddog",
+        "scope": "resolved dependencies",
+        "tool_version": "GuardDog 3.2.0",
         "checked_at": checked_at,
         "completed_at": checked_at,
         "finding_count": 3,
@@ -124,6 +128,8 @@ def test_badge_rejects_future_or_timezone_naive_timestamps(tmp_path):
             json.dumps({
                 "schema_version": 1,
                 "scanner": "clamav",
+                "scope": "source tree",
+                "tool_version": "ClamAV 1.4",
                 "status": "passed",
                 "checked_at": timestamp,
                 "completed_at": timestamp,
@@ -143,6 +149,8 @@ def test_badge_never_marks_incomplete_clean_report_as_green(tmp_path):
     report_path.write_text(json.dumps({
         "schema_version": 1,
         "scanner": "clamav",
+        "scope": "source tree",
+        "tool_version": "ClamAV 1.4",
         "status": "passed",
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "completed_at": datetime.now(timezone.utc).isoformat(),
