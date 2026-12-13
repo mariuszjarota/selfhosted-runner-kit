@@ -1,6 +1,6 @@
 # Self-hosted Runner Kit
 
-[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE) [![CI](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml)
+[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE) [![CI](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml) [![ClamAV](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fclamav.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency malware](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-malware.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency vulnerabilities](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-vulnerabilities.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml)
 
 A lightweight single-host control panel for containerized GitHub Actions self-hosted runners. Designed for Debian/Ubuntu VPS instances, including low-memory hosts. It uses Docker Engine, SQLite, FastAPI and the myoung34/github-runner image.
 
@@ -14,7 +14,7 @@ A lightweight single-host control panel for containerized GitHub Actions self-ho
 - Background expiry scheduler and Docker health checks.
 - SMTP event notifications and optional deduplicated GitHub issue reporting.
 - SQLite state, resource limits, Docker health check, backup/uninstall helpers.
-- CI tests, ShellCheck, Trivy and ClamAV scans.
+- CI tests, ShellCheck, Trivy filesystem scanning, ClamAV antivirus scanning, GuardDog PyPI malware analysis and pip-audit dependency vulnerability checks.
 
 ## Quick start
 
@@ -61,7 +61,7 @@ Copy .env.example to .env only for manual deployments. The installer creates a p
 | SMTP_* | Optional SMTP delivery | disabled |
 | GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
 
-See the [installation](docs/INSTALLATION.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
+See the [installation](docs/INSTALLATION.md), [security scanning and public scan status](docs/SECURITY_SCANNING.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
 
 ## Architecture and limitations
 
