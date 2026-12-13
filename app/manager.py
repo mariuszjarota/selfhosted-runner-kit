@@ -24,6 +24,8 @@ class RunnerManager:
             raise ValueError("Runner name may contain only letters, numbers, hyphens and underscores.")
         if ttl_hours and not 1 <= ttl_hours <= settings.max_ttl_hours:
             raise ValueError(f"TTL must be between 1 and {settings.max_ttl_hours} hours.")
+        if scope not in {"repo", "org"}:
+            raise ValueError("Unsupported runner scope.")
         token = registration_token(scope, target, pat, settings.github_api_url)
         runner_id = str(uuid.uuid4())
         container_name = "skr-runner-" + runner_id[:8]
@@ -31,10 +33,8 @@ class RunnerManager:
                "RUNNER_WORKDIR": "/_work", "RUNNER_SCOPE": scope, "DISABLE_AUTO_UPDATE": "true"}
         if scope == "repo":
             env["REPO_URL"] = target_url
-        elif scope == "org":
-            env["ORG_NAME"] = target
         else:
-            raise ValueError("Unsupported runner scope.")
+            env["ORG_NAME"] = target
         try:
             container = self.client.containers.run(
                 settings.runner_image, name=container_name, detach=True, environment=env,
@@ -47,10 +47,17 @@ class RunnerManager:
             raise RuntimeError(f"Could not start runner container: {exc}") from exc
         now = datetime.now(timezone.utc)
         expires = (now + timedelta(hours=ttl_hours)).isoformat() if ttl_hours else None
-        self.store.add_runner({"id": runner_id, "name": name, "scope": scope, "target_url": target_url,
-            "github_runner_id": None, "container_id": container.id, "status": "starting",
-            "created_at": now.isoformat(), "expires_at": expires})
-        send_email("Runner created", f"Runner {name} created for {target_url}. Expires: {expires or 'never'}.")
+        try:
+            self.store.add_runner({"id": runner_id, "name": name, "scope": scope, "target_url": target_url,
+                "github_runner_id": None, "container_id": container.id, "status": "starting",
+                "created_at": now.isoformat(), "expires_at": expires})
+        except Exception:
+            container.remove(force=True, v=True)
+            raise
+        try:
+            send_email("Runner created", f"Runner {name} created for {target_url}. Expires: {expires or 'never'}.")
+        except Exception:
+            log.exception("Runner created but SMTP notification failed")
         return runner_id
 
     def remove(self, runner_id, pat=None):
@@ -74,7 +81,10 @@ class RunnerManager:
         except DockerException as exc:
             errors.append("Docker removal failed: " + str(exc))
         self.store.delete_runner(runner_id)
-        send_email("Runner removed", f"Runner {item['name']} was removed. " + " ".join(errors))
+        try:
+            send_email("Runner removed", f"Runner {item['name']} was removed. " + " ".join(errors))
+        except Exception:
+            log.exception("Runner removed but SMTP notification failed")
         if errors:
             raise RuntimeError("; ".join(errors))
         return True
@@ -116,7 +126,7 @@ class RunnerManager:
                 failures = int(item["health_failures"]) + 1
                 self.store.update_runner(item["id"], status="unhealthy", health_failures=failures,
                                          last_error=health.get("error", health["status"]))
-                if failures >= settings.health_failure_threshold:
+                if failures == settings.health_failure_threshold:
                     message = f"Runner {item['name']} failed {failures} health checks. State: {health}"
                     try:
                         send_email("Runner health failure", message)
