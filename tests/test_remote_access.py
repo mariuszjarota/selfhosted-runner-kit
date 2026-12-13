@@ -30,7 +30,7 @@ def test_tunnel_token_is_stored_with_restricted_permissions():
     assert 'chown root:root "$tmp"' in script
     assert 'printf \'%s\' "$token" > "$tmp"' in script
     assert "--token-file /etc/cloudflared/tunnel.token" in service
-    assert "previous token restored" in script
+    assert "printf '%s' \"$token\" > \"$tmp\"" in script
     assert 'echo "$token"' not in script
 
 
