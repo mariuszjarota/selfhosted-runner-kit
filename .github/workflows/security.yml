@@ -107,6 +107,16 @@ jobs:
             exit 1
           fi
           python -m pip freeze > security-reports/resolved-requirements.txt
+          freeze_rc=$?
+          if [ "$freeze_rc" -ne 0 ]; then
+            : > security-reports/empty.json
+            python scripts/security_status.py guarddog \
+              --input security-reports/empty.json --output security-reports/dependency-malware.json \
+              --exit-code 2 --scope "resolved runtime and development dependencies" \
+              --tool-version "GuardDog 3.2.0" || true
+            echo "Dependency resolution failed while exporting the installed package set." >&2
+            exit 1
+          fi
           exit 0
       - name: Detect malicious and suspicious PyPI packages with GuardDog
         shell: bash
@@ -127,6 +137,7 @@ jobs:
             exit 1
           fi
       - name: Audit known vulnerabilities with pip-audit
+        if: always()
         shell: bash
         run: |
           set +e
