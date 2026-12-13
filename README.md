@@ -44,7 +44,7 @@ jobs:
       - run: echo "Hello from a self-hosted runner"
 ~~~
 
-The PAT is used only to request a short-lived registration token. It is not written to SQLite. Do not use a broad personal token where a narrowly scoped fine-grained PAT or GitHub App is practical.
+The PAT is encrypted at rest in SQLite using TOKEN_ENCRYPTION_KEY, then used for GitHub-side runner removal at TTL expiry. Keep .env (especially this key) private and backed up. Do not use a broad personal token where a narrowly scoped fine-grained PAT or GitHub App is practical.
 
 ## Configuration
 
