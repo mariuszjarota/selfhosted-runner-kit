@@ -1,0 +1,85 @@
+# Self-hosted Runner Kit
+
+[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE) [![CI](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml)
+
+A lightweight single-host control panel for containerized GitHub Actions self-hosted runners. Designed for Debian/Ubuntu VPS instances, including low-memory hosts. It uses Docker Engine, SQLite, FastAPI and the myoung34/github-runner image.
+
+> **Security notice:** the application controls the Docker daemon. Treat it as root-equivalent. Keep it bound to localhost, put it behind an HTTPS reverse proxy, use a dedicated host, and never expose the Docker socket or unauthenticated panel to the Internet.
+
+## Features
+
+- One master password (Argon2id), signed HttpOnly session cookie, optional TOTP.
+- Add a repository or organization runner using a GitHub PAT; registration tokens are generated just-in-time and are not stored.
+- Runner lifecycle and expiry (TTL), manual extension, removal and log viewing.
+- Background expiry scheduler and Docker health checks.
+- SMTP event notifications and optional deduplicated GitHub issue reporting.
+- SQLite state, resource limits, Docker health check, backup/uninstall helpers.
+- CI tests, ShellCheck, Trivy and ClamAV scans.
+
+## Quick start
+
+Requirements: Debian 12/Ubuntu 22.04+, sudo access, outbound HTTPS, and a DNS name if remote access is needed.
+
+~~~bash
+git clone https://github.com/mariuszjarota/selfhosted-runner-kit.git
+cd selfhosted-runner-kit
+sudo bash scripts/install.sh
+~~~
+
+The installer installs the official Docker Engine/Compose plugin when needed, creates swap on small-memory systems when possible, asks for a master password, builds the control image, and starts the service. It prints the local URL (http://127.0.0.1:8080). The panel is intentionally not published on a public interface.
+
+## First runner
+
+1. Create a fine-grained personal access token (PAT) with access to the target repository and Administration: read/write permission. For an organization runner, use an organization-authorized token with the corresponding runner administration permission. See the [GitHub runner documentation](https://docs.github.com/actions/hosting-your-own-runners/managing-self-hosted-runners).
+2. Sign in to the panel.
+3. Choose repository or organization scope, enter its HTTPS URL, a runner name, the PAT and a TTL, then create the runner.
+4. In a workflow, target the runner using its configured label:
+
+~~~yaml
+jobs:
+  build:
+    runs-on: [self-hosted, linux, x64, sk-runner]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Hello from a self-hosted runner"
+~~~
+
+The PAT is used only to request a short-lived registration token. It is not written to SQLite. Do not use a broad personal token where a narrowly scoped fine-grained PAT or GitHub App is practical.
+
+## Configuration
+
+Copy .env.example to .env only for manual deployments. The installer creates a production .env with a random session secret and an Argon2id password hash. Never commit .env.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| MASTER_PASSWORD_HASH | Argon2id hash (required) | — |
+| SESSION_SECRET | Cookie signing secret (required) | — |
+| COOKIE_SECURE | Set true behind HTTPS | true |
+| DEFAULT_TTL_HOURS | Default runner lifetime | 24 |
+| MAX_RUNNERS | Host safety limit | 2 |
+| RUNNER_MEMORY_LIMIT | Per-runner memory cap | 512m |
+| SMTP_* | Optional SMTP delivery | disabled |
+| GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
+
+See the installation, usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
+
+## Architecture and limitations
+
+The panel runs as a single service with persistent SQLite state. It talks to Docker through the mounted Docker socket and to GitHub over HTTPS. Runner containers receive CPU/memory/PID limits and are not privileged. A runner job executes repository-controlled code: only attach runners to repositories and workflows you trust.
+
+TTL is a maximum lifetime from creation, not an inactivity detector. Deletion removes the container and workspace. GitHub-side unregistering requires a PAT with runner administration permission; the panel does not persist that PAT, so an expired runner may need manual cleanup in GitHub Settings → Actions → Runners. This release does not provide multi-host scheduling, job-level billing, host RAM/disk threshold alerts, or guaranteed runner idleness detection.
+
+## Development
+
+~~~bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest
+ruff check app tests
+shellcheck scripts/*.sh
+~~~
+
+## License
+
+Copyright (C) 2026 Mariusz Jarota. This program is distributed under the GNU General Public License version 2. See LICENSE.
