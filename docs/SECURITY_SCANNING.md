@@ -15,7 +15,7 @@ scanner reports and link to the workflow history.
 | Trivy | Filesystem vulnerabilities and misconfigurations supported by Trivy | Repository filesystem scan at HIGH and CRITICAL severity. It remains a separate check and is not represented as a PyPI malware scanner. |
 
 Scanner jobs do not retain checkout credentials. The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
-inside that disposable job environment to resolve the full dependency graph. GuardDog
+inside a dedicated temporary virtual environment on that disposable runner to resolve the full dependency graph. GuardDog
 then inspects the resolved package versions from a generated requirements file. Scanner
 tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.10.1); ClamAV
 comes from the Ubuntu runner package repositories. The ClamAV report stores its engine
