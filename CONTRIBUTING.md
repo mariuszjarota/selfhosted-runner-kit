@@ -11,7 +11,7 @@ python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest
-ruff check app tests
+ruff check app tests scripts
 shellcheck scripts/*.sh
 ~~~
 
