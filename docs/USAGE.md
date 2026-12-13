@@ -2,7 +2,25 @@
 
 ## Create a GitHub token
 
-Prefer a fine-grained PAT with the shortest practical expiry and access to only the required repository. Grant Administration: read/write permission for self-hosted runner registration/removal. Organization runners may require organization approval and organization-level permissions. Consult the [GitHub documentation](https://docs.github.com/actions/hosting-your-own-runners/managing-self-hosted-runners).
+Prefer a fine-grained PAT with the shortest practical expiry and access to only the required repository.
+
+### Repository runner token
+
+1. Open GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens.
+2. Select Generate new token.
+3. Choose the resource owner and restrict repository access to the one target repository.
+4. Set an expiry that matches your operational policy.
+5. Under Repository permissions, set Administration to Read and write (required for managing self-hosted runners).
+6. Generate the token and copy it once. Paste it directly into the Add runner form.
+
+### Organization runner token
+
+1. Create a fine-grained token with the organization as its resource owner.
+2. Ensure the organization permits fine-grained PATs and approve the token if required by organization policy.
+3. Grant the organization-level permission required to manage self-hosted runners (the available permission name can vary with GitHub's current token UI and organization policy).
+4. Confirm the token can create an organization runner registration token before using it on a production runner.
+
+GitHub may restrict organization runner management to organization owners or approved applications. Consult the current [GitHub runner documentation](https://docs.github.com/actions/hosting-your-own-runners/managing-self-hosted-runners) and [REST API permissions](https://docs.github.com/rest/actions/self-hosted-runners).
 
 ## Add a runner
 
