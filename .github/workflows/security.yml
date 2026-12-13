@@ -59,7 +59,7 @@ jobs:
             exit 1
           fi
 
-          clamscan --recursive --infected --exclude-dir=.git \
+          clamscan --recursive --infected --exclude-dir=.git --exclude-dir=security-reports \
             --log=security-reports/clamav.log .
           scan_rc=$?
           python scripts/security_status.py clamav \
