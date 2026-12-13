@@ -115,10 +115,10 @@ def create_runner(request: Request, scope: str = Form(...), url: str = Form(...)
 
 
 @app.delete("/api/runners/{runner_id}")
-def delete_runner(request: Request, runner_id: str):
+def delete_runner(request: Request, runner_id: str, pat: str = Form("")):
     authenticated(request)
     try:
-        manager.remove(runner_id)
+        manager.remove(runner_id, pat or None)
         return {"ok": True}
     except Exception as exc:
         return error(exc)
