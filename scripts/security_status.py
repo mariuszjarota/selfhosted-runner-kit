@@ -39,6 +39,10 @@ def _base_report(
         "tool_version": tool_version or "unknown",
         "finding_count": finding_count,
     }
+    if scanner == "clamav":
+        report["signature_version"] = (
+            tool_version.split("/", 1)[1] if "/" in tool_version else None
+        )
     if error:
         report["error"] = error[:500]
     return report
