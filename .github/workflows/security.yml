@@ -114,13 +114,13 @@ jobs:
           fi
           python -m pip freeze > security-reports/resolved-requirements.txt
           freeze_rc=$?
-          if [ "$freeze_rc" -ne 0 ]; then
+          if [ "$freeze_rc" -ne 0 ] || [ ! -s security-reports/resolved-requirements.txt ]; then
             : > security-reports/empty.json
             python scripts/security_status.py guarddog \
               --input security-reports/empty.json --output security-reports/dependency-malware.json \
               --exit-code 2 --scope "resolved runtime and development dependencies" \
               --tool-version "GuardDog 3.2.0" || true
-            echo "Dependency resolution failed while exporting the installed package set." >&2
+            echo "Dependency resolution failed or produced an empty installed package set." >&2
             exit 1
           fi
           exit 0
