@@ -67,10 +67,12 @@ read_token() {
   install -d -o root -g root -m 0700 "$CONFIG_DIR"
   local tmp
   tmp="$(mktemp "${CONFIG_DIR}/.token.XXXXXX")"
+  trap 'rm -f "$tmp"' RETURN
   printf '%s' "$token" >"$tmp"
   chmod 0600 "$tmp"
   chown root:root "$tmp"
   mv -f "$tmp" "$CREDENTIAL_FILE"
+  trap - RETURN
   unset token
 }
 
@@ -133,9 +135,13 @@ cmd_install() {
   install_cloudflared
   write_config
   write_service
-  systemctl enable --now "$SERVICE_NAME"
-  systemctl --no-pager --full status "$SERVICE_NAME" || true
-  log "Tunnel service configured. Verify Cloudflare Access and end-to-end HTTPS before use."
+  systemctl enable "$SERVICE_NAME"
+  systemctl start "$SERVICE_NAME"
+  if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+    die "Tunnel service failed to start. Inspect journalctl -u $SERVICE_NAME."
+  fi
+  log "Tunnel service is active. Verify Cloudflare Access and end-to-end HTTPS before use."
 }
 
 cmd_status() {
