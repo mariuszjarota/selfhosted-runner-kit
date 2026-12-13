@@ -28,8 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: sed -i 's|CHANGE_ME_ARGON2ID_HASH|$argon2id$placeholder|' .env
+      - run: sed -i "s|CHANGE_ME_ARGON2ID_HASH|'\$argon2id\$placeholder'|" .env
       - run: sed -i 's|CHANGE_ME_RANDOM_SECRET|012345678901234567890123456789012345678901234567|' .env
+      - run: sed -i 's|CHANGE_ME_FERNET_KEY|MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=|' .env
       - run: docker compose config --quiet
       - run: docker compose up -d --build
       - run: |
