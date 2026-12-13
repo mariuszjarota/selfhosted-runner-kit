@@ -65,7 +65,7 @@ See the installation, usage, security/2FA, notifications/TTL and troubleshooting
 
 ## Architecture and limitations
 
-The panel runs as a single service with persistent SQLite state. It talks to Docker through the mounted Docker socket and to GitHub over HTTPS. Runner containers receive CPU/memory/PID limits and are not privileged. A runner job executes repository-controlled code: only attach runners to repositories and workflows you trust.
+The panel runs as a single service with persistent SQLite state. It talks to Docker through the mounted Docker socket and to GitHub over HTTPS. Runner containers receive CPU/memory/PID limits, are not privileged, and do not receive the host Docker socket. Docker-in-Docker workflows are therefore not supported by default. A runner job executes repository-controlled code: only attach runners to repositories and workflows you trust.
 
 TTL is a maximum lifetime from creation, not an inactivity detector. Deletion removes the container and workspace. GitHub-side unregistering requires a PAT with runner administration permission; the panel does not persist that PAT, so an expired runner may need manual cleanup in GitHub Settings → Actions → Runners. This release does not provide multi-host scheduling, job-level billing, host RAM/disk threshold alerts, or guaranteed runner idleness detection.
 
