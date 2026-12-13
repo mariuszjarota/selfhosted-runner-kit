@@ -4,6 +4,7 @@ import io
 import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from cryptography.fernet import Fernet, InvalidToken
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 import pyotp
 import qrcode
@@ -22,6 +23,17 @@ def verify_password(password: str, encoded: str) -> bool:
         return _hasher.verify(encoded, password)
     except (VerifyMismatchError, Exception):
         return False
+
+
+def encrypt_secret(value: str, key: str) -> str:
+    return Fernet(key.encode("ascii")).encrypt(value.encode()).decode("ascii")
+
+
+def decrypt_secret(value: str, key: str) -> str:
+    try:
+        return Fernet(key.encode("ascii")).decrypt(value.encode("ascii")).decode()
+    except InvalidToken as exc:
+        raise ValueError("Could not decrypt stored GitHub token; check TOKEN_ENCRYPTION_KEY.") from exc
 
 
 def new_session(secret: str) -> str:
