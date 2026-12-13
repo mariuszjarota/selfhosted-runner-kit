@@ -1,15 +1,20 @@
 name: Security
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: security-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   trivy:
     runs-on: ubuntu-latest
@@ -22,16 +27,182 @@ jobs:
           scan-ref: .
           severity: HIGH,CRITICAL
           exit-code: "1"
+
   clamav:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install ClamAV
         run: |
           sudo apt-get update
           sudo apt-get install -y clamav clamav-freshclam
-      - name: Update signatures and scan source
+      - name: Update signatures and scan source tree
+        shell: bash
         run: |
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam --stdout
-          clamscan --recursive --infected --exclude-dir=.git .
+          mkdir -p security-reports
+          set +e
+          sudo freshclam --stdout > security-reports/freshclam.log 2>&1
+          update_rc=$?
+          if [ "$update_rc" -ne 0 ]; then
+            python scripts/security_status.py clamav \
+              --input security-reports/freshclam.log \
+              --output security-reports/clamav.json \
+              --exit-code 2 --scope "tracked project source tree (excluding .git)" \
+              --tool-version "$(clamscan --version 2>/dev/null || echo unknown)" \
+              --error "ClamAV signature update failed (exit code $update_rc)." || true
+            exit 1
+          fi
+
+          clamscan --recursive --infected --exclude-dir=.git \
+            --log=security-reports/clamav.log .
+          scan_rc=$?
+          python scripts/security_status.py clamav \
+            --input security-reports/clamav.log \
+            --output security-reports/clamav.json \
+            --exit-code "$scan_rc" \
+            --scope "project source tree (excluding .git)" \
+            --tool-version "$(clamscan --version 2>/dev/null || echo unknown)"
+          report_rc=$?
+          if [ "$scan_rc" -gt 1 ] || [ "$report_rc" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Preserve ClamAV reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports-clamav
+          path: security-reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+  python-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+      - name: Resolve runtime and development dependencies
+        shell: bash
+        run: |
+          mkdir -p security-reports
+          set +e
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          install_rc=$?
+          if [ "$install_rc" -ne 0 ]; then
+            : > security-reports/empty.json
+            python scripts/security_status.py guarddog \
+              --input security-reports/empty.json --output security-reports/dependency-malware.json \
+              --exit-code 2 --scope "resolved runtime and development dependencies" \
+              --tool-version "GuardDog 3.2.0" || true
+            python scripts/security_status.py pip-audit \
+              --input security-reports/empty.json --output security-reports/dependency-vulnerabilities.json \
+              --exit-code 2 --scope "requirements-dev.txt (includes requirements.txt)" \
+              --tool-version "pip-audit 2.9.0" || true
+            echo "Dependency installation failed (exit code $install_rc)." >&2
+            exit 1
+          fi
+          python -m pip freeze > security-reports/resolved-requirements.txt
+          exit 0
+      - name: Detect malicious and suspicious PyPI packages with GuardDog
+        shell: bash
+        run: |
+          set +e
+          uvx --from guarddog==3.2.0 guarddog pypi verify \
+            security-reports/resolved-requirements.txt --output-format sarif \
+            > security-reports/guarddog.sarif 2> security-reports/guarddog.log
+          scanner_rc=$?
+          python scripts/security_status.py guarddog \
+            --input security-reports/guarddog.sarif \
+            --output security-reports/dependency-malware.json \
+            --exit-code "$scanner_rc" \
+            --scope "all resolved packages from requirements-dev.txt, including runtime requirements.txt" \
+            --tool-version "GuardDog 3.2.0"
+          report_rc=$?
+          if [ "$scanner_rc" -gt 1 ] || [ "$report_rc" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Audit known vulnerabilities with pip-audit
+        shell: bash
+        run: |
+          set +e
+          uvx --from pip-audit==2.9.0 pip-audit \
+            --requirement requirements-dev.txt --format=json --progress-spinner off \
+            > security-reports/pip-audit.json 2> security-reports/pip-audit.log
+          scanner_rc=$?
+          python scripts/security_status.py pip-audit \
+            --input security-reports/pip-audit.json \
+            --output security-reports/dependency-vulnerabilities.json \
+            --exit-code "$scanner_rc" \
+            --scope "requirements-dev.txt (includes requirements.txt and resolved transitive dependencies)" \
+            --tool-version "pip-audit 2.9.0"
+          report_rc=$?
+          if [ "$scanner_rc" -gt 1 ] || [ "$report_rc" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Preserve dependency security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports-python
+          path: |
+            security-reports/dependency-malware.json
+            security-reports/dependency-vulnerabilities.json
+            security-reports/guarddog.sarif
+            security-reports/guarddog.log
+            security-reports/pip-audit.json
+            security-reports/pip-audit.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish-status:
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [clamav, python-dependencies, trivy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download available scanner reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: security-reports-*
+          path: security-reports
+          merge-multiple: true
+      - name: Generate freshness-aware Shields endpoint documents
+        run: |
+          mkdir -p "$RUNNER_TEMP/security-status"
+          python scripts/security_status.py badge \
+            --input security-reports/clamav.json \
+            --output "$RUNNER_TEMP/security-status/clamav.json" --label ClamAV
+          python scripts/security_status.py badge \
+            --input security-reports/dependency-malware.json \
+            --output "$RUNNER_TEMP/security-status/dependency-malware.json" \
+            --label "Dependency malware"
+          python scripts/security_status.py badge \
+            --input security-reports/dependency-vulnerabilities.json \
+            --output "$RUNNER_TEMP/security-status/dependency-vulnerabilities.json" \
+            --label "Dependency vulnerabilities"
+      - name: Publish status documents to the dedicated branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin security-status >/dev/null 2>&1; then
+            git fetch origin security-status
+            git checkout -B security-status FETCH_HEAD
+          else
+            git checkout --orphan security-status
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp "$RUNNER_TEMP"/security-status/*.json .
+          git add clamav.json dependency-malware.json dependency-vulnerabilities.json
+          git commit -m "Publish automated security scan status" || exit 0
+          git push origin security-status
