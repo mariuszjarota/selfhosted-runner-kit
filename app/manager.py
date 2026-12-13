@@ -74,7 +74,10 @@ class RunnerManager:
         errors = []
         effective_pat = pat
         if not effective_pat and item.get("github_token_enc"):
-            effective_pat = decrypt_secret(item["github_token_enc"], settings.token_encryption_key)
+            try:
+                effective_pat = decrypt_secret(item["github_token_enc"], settings.token_encryption_key)
+            except Exception as exc:
+                errors.append("Stored GitHub token could not be decrypted: " + str(exc))
         if effective_pat:
             target = item["target_url"].replace("https://github.com/", "").strip("/")
             try:
