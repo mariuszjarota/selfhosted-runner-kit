@@ -97,9 +97,7 @@ jobs:
         run: |
           mkdir -p security-reports
           set +e
-          python -m pip install --disable-pip-version-check -r requirements-dev.txt
-          install_rc=$?
-          if [ "$install_rc" -ne 0 ]; then
+          mark_dependency_scans_failed() {
             : > security-reports/empty.json
             python scripts/security_status.py guarddog \
               --input security-reports/empty.json --output security-reports/dependency-malware.json \
@@ -109,21 +107,33 @@ jobs:
               --input security-reports/empty.json --output security-reports/dependency-vulnerabilities.json \
               --exit-code 2 --scope "requirements-dev.txt (includes requirements.txt)" \
               --tool-version "pip-audit 2.10.1" || true
+          }
+
+          python -m venv "$RUNNER_TEMP/security-venv"
+          venv_rc=$?
+          if [ "$venv_rc" -ne 0 ]; then
+            mark_dependency_scans_failed
+            echo "Could not create the isolated dependency environment (exit code $venv_rc)." >&2
+            exit 1
+          fi
+
+          "$RUNNER_TEMP/security-venv/bin/python" -m pip install \
+            --disable-pip-version-check -r requirements-dev.txt
+          install_rc=$?
+          if [ "$install_rc" -ne 0 ]; then
+            mark_dependency_scans_failed
             echo "Dependency installation failed (exit code $install_rc)." >&2
             exit 1
           fi
-          python -m pip freeze > security-reports/resolved-requirements.txt
+
+          "$RUNNER_TEMP/security-venv/bin/python" -m pip freeze \
+            > security-reports/resolved-requirements.txt
           freeze_rc=$?
           if [ "$freeze_rc" -ne 0 ] || [ ! -s security-reports/resolved-requirements.txt ]; then
-            : > security-reports/empty.json
-            python scripts/security_status.py guarddog \
-              --input security-reports/empty.json --output security-reports/dependency-malware.json \
-              --exit-code 2 --scope "resolved runtime and development dependencies" \
-              --tool-version "GuardDog 3.2.0" || true
+            mark_dependency_scans_failed
             echo "Dependency resolution failed or produced an empty installed package set." >&2
             exit 1
           fi
-          exit 0
       - name: Detect malicious and suspicious PyPI packages with GuardDog
         shell: bash
         run: |
