@@ -41,3 +41,12 @@ Then open http://127.0.0.1:8080 locally. For permanent remote access, configure 
 ## Resource sizing
 
 Default limits: panel 256 MiB, runner 512 MiB, 0.75 CPU, 256 PIDs and one runner maximum. On a 1 GB host use lightweight workflows. Monitor free -h, docker stats and dmesg -T | grep -i oom.
+
+
+## Scheduled Docker cleanup
+
+The installer enables a weekly systemd timer that runs Docker system prune for resources unused for at least seven days. It does not prune volumes. This cleanup affects the entire Docker host, not only Runner Kit. Install on a dedicated host; if other Docker applications share the machine, disable it with:
+
+~~~bash
+sudo systemctl disable --now selfhosted-runner-kit-prune.timer
+~~~
