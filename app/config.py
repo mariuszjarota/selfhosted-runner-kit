@@ -3,6 +3,7 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from cryptography.fernet import Fernet
 
 
 @dataclass(frozen=True)
@@ -45,8 +46,10 @@ def validate_settings() -> None:
         raise RuntimeError("SESSION_SECRET must contain at least 32 characters.")
     if not settings.master_password_hash.startswith("$argon2"):
         raise RuntimeError("MASTER_PASSWORD_HASH must be a valid Argon2 hash.")
-    if not settings.token_encryption_key:
-        raise RuntimeError("TOKEN_ENCRYPTION_KEY is required.")
+    try:
+        Fernet(settings.token_encryption_key.encode("ascii"))
+    except Exception as exc:
+        raise RuntimeError("TOKEN_ENCRYPTION_KEY must be a valid Fernet key.") from exc
     if settings.max_runners < 1 or settings.max_ttl_hours < 1:
         raise RuntimeError("MAX_RUNNERS and MAX_TTL_HOURS must be positive.")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
