@@ -44,27 +44,32 @@ Cloudflare's UI and menu wording can change. Follow the current Cloudflare dashb
 
 Do not rely only on an obscure hostname, the tunnel token, or the application's password. Access policy and the application login are both required.
 
-## 3. Install and start the connector
+## 3. Enable secure session cookies before starting the tunnel
 
-From the repository checkout on the server:
-
-```bash
-sudo bash scripts/remote-access.sh install
-```
-
-The script verifies that the panel health endpoint is available on loopback, downloads the Cloudflare `cloudflared` Linux binary if it is not already installed, and prompts for the tunnel token with terminal echo disabled. The token is stored in `/etc/cloudflared/tunnel.token`, owned by root with mode `0600`. The directory is mode `0700`. The token is not written to the repository, shell history, unit file, or service logs.
-
-The script installs `cloudflared` from Cloudflare's signed APT repository and creates a systemd service that starts at boot and restarts after failures. It uses the remotely managed tunnel configuration saved in Cloudflare; no local `config.yml` is created. It does not open firewall ports, alter Compose networking, or create Cloudflare DNS/Access policies. Configure those in the Cloudflare dashboard first. The installed `cloudflared` package receives security updates through normal APT upgrades.
-
-## 4. Set secure session cookies
-
-The public browser connection uses HTTPS at Cloudflare. Set `COOKIE_SECURE=true` in `/opt/selfhosted-runner-kit/.env` and recreate the panel. The origin connection from `cloudflared` to the panel remains HTTP over loopback only:
+The public browser connection uses HTTPS at Cloudflare. Set `COOKIE_SECURE=true` in `/opt/selfhosted-runner-kit/.env` and recreate the panel before installing the connector. The origin connection from `cloudflared` to the panel remains HTTP over loopback only:
 
 ```bash
 sudo sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' /opt/selfhosted-runner-kit/.env
 cd /opt/selfhosted-runner-kit
 sudo docker compose up -d --force-recreate panel
 ```
+
+The installation command also checks the effective `.env` setting and refuses to continue when `COOKIE_SECURE=true` is missing.
+
+## 4. Install and start the connector
+
+From the installed project directory on the server:
+
+```bash
+cd /opt/selfhosted-runner-kit
+sudo bash scripts/remote-access.sh install
+```
+
+The script verifies that the panel health endpoint is available on loopback, installs `cloudflared` from Cloudflare's signed APT repository when needed, and prompts for the tunnel token with terminal echo disabled. It asks you to confirm that the Cloudflare Access application is active and blocks unauthenticated access. The token is stored in `/etc/cloudflared/tunnel.token`, owned by root with mode `0600`; the directory is mode `0700`. The token is not written to the repository, shell history, unit file, or service logs.
+
+The script creates a systemd service that starts at boot and restarts after failures. It uses the remotely managed tunnel configuration saved in Cloudflare; no local `config.yml` is created. It does not open firewall ports, alter Compose networking, or create Cloudflare DNS/Access policies. The installed `cloudflared` package receives security updates through normal APT upgrades.
+
+## 5. Verify the deployment
 
 Keep the local origin on loopback. Verify the panel still works locally and that the browser's session cookie has the Secure, HttpOnly and SameSite attributes. Secure cookies require HTTPS in the browser. Do not use HTTP public hostnames.
 
