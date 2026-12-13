@@ -66,6 +66,7 @@ def test_pip_audit_invalid_or_inconsistent_result_is_failed():
     assert pip_audit_report("{}", 0, "dependencies", "2.9.0")["status"] == "failed"
     assert pip_audit_report('{"dependencies":[]}', 1, "dependencies", "2.9.0")["status"] == "failed"
     assert pip_audit_report("not json", 0, "dependencies", "2.9.0")["status"] == "failed"
+    assert pip_audit_report('{"dependencies":[]}', 2, "dependencies", "2.9.0")["status"] == "failed"
 
 
 def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
