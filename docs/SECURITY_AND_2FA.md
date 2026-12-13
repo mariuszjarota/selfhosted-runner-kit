@@ -22,7 +22,11 @@ cd /opt/selfhosted-runner-kit
 sudo docker run --rm --entrypoint python selfhosted-runner-kit:local -c 'import getpass; from argon2 import PasswordHasher; print(PasswordHasher().hash(getpass.getpass()))'
 ~~~
 
-Replace MASTER_PASSWORD_HASH in .env and recreate the panel. Rotate SESSION_SECRET to invalidate existing sessions.
+Replace MASTER_PASSWORD_HASH in .env and recreate the panel. Rotate SESSION_SECRET to invalidate existing sessions. For manual deployments, generate TOKEN_ENCRYPTION_KEY with the following command and save it in .env. Do not regenerate this key after runners have been created, or their stored PATs cannot be decrypted:
+
+~~~bash
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+~~~
 
 ## Optional TOTP
 
