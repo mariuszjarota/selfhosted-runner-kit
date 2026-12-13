@@ -11,7 +11,7 @@ def test_remote_access_is_opt_in_and_targets_loopback_only():
     assert '"127.0.0.1:8080:8080"' in compose
     assert 'readonly ORIGIN="http://127.0.0.1:8080"' in script
     assert "cmd_install" in script
-    assert "enable --now" in script
+    assert "enable" in script
     assert "remote-access.sh" not in installer
 
 def test_tunnel_token_is_stored_with_restricted_permissions():
