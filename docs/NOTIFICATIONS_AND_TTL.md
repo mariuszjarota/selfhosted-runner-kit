@@ -4,7 +4,7 @@
 
 TTL is a maximum lifetime measured from runner creation, not an idle-time detector. Set a positive number of hours in the Add runner form. MAX_TTL_HOURS controls the maximum. A value of 0 creates a runner with no automatic expiry. Extend 24h moves expiry forward. The background scheduler checks at SCHEDULER_INTERVAL_SECONDS and removes expired containers.
 
-This release removes the Docker container on expiry but does not unregister the GitHub-side runner because the PAT is not stored. Remove the stale registration in GitHub Settings → Actions → Runners. This limitation is intentional to avoid retaining broad credentials.
+The scheduler decrypts the runner's stored PAT in memory, attempts to unregister the matching GitHub runner through the GitHub API, then removes the container and its workspace. If the PAT has been revoked or permissions changed, API unregistration may fail; the container is still removed and the stale GitHub registration must be removed manually in GitHub Settings → Actions → Runners.
 
 ## SMTP
 
