@@ -1,0 +1,23 @@
+name: Automated failure issue
+on:
+  workflow_run:
+    workflows: ["CI", "Security"]
+    types: [completed]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  report:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && vars.AUTO_CREATE_FAILURE_ISSUES == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create deduplicated issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          TITLE="Automated CI failure: ${RUN_NAME} (${BRANCH})"
+          gh issue list --state open --search "\"$TITLE\"" --json title --jq '.[].title' | grep -Fxq "$TITLE" && exit 0
+          gh issue create --title "$TITLE" --body "A workflow run failed: $RUN_URL. Please inspect logs and close after triage." || true
