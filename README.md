@@ -61,7 +61,7 @@ Copy .env.example to .env only for manual deployments. The installer creates a p
 | SMTP_* | Optional SMTP delivery | disabled |
 | GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
 
-See the installation, usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
+See the [installation](docs/INSTALLATION.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
 
 ## Architecture and limitations
 
