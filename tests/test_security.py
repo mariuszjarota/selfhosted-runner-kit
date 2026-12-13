@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0
 import pytest
 import pyotp
-from app.security import hash_password, verify_password, new_session, valid_session, new_totp_secret, verify_totp
+from cryptography.fernet import Fernet
+from app.security import hash_password, verify_password, new_session, valid_session, new_totp_secret, verify_totp, encrypt_secret, decrypt_secret
 
 
 def test_password_hash_roundtrip():
@@ -27,3 +28,10 @@ def test_session_signature():
 def test_totp():
     secret = new_totp_secret()
     assert verify_totp(secret, pyotp.TOTP(secret).now())
+
+
+def test_secret_encryption_roundtrip():
+    key = Fernet.generate_key().decode()
+    encrypted = encrypt_secret("ghp-example-token", key)
+    assert encrypted != "ghp-example-token"
+    assert decrypt_secret(encrypted, key) == "ghp-example-token"
