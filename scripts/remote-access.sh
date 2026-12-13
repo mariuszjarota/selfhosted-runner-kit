@@ -36,13 +36,19 @@ install_cloudflared() {
   . /etc/os-release
   [[ "${ID:-}" == debian || "${ID:-}" == ubuntu ]] || die "Debian/Ubuntu only."
   install -d -m 0755 /usr/share/keyrings
-  curl --fail --silent --show-error --location https://pkg.cloudflare.com/cloudflare-main.gpg \
-    -o /usr/share/keyrings/cloudflare-main.gpg
-  chmod 0644 /usr/share/keyrings/cloudflare-main.gpg
+  local key_tmp
+  key_tmp="$(mktemp /usr/share/keyrings/cloudflare-main.gpg.XXXXXX)"
+  if ! curl --fail --silent --show-error --location https://pkg.cloudflare.com/cloudflare-main.gpg -o "$key_tmp"; then
+    rm -f "$key_tmp"
+    die "Could not download Cloudflare APT signing key."
+  fi
+  install -o root -g root -m 0644 "$key_tmp" /usr/share/keyrings/cloudflare-main.gpg
+  rm -f "$key_tmp"
   printf '%s\n' "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
     >/etc/apt/sources.list.d/cloudflared.list
   apt-get update
   apt-get install -y cloudflared
+  command -v cloudflared >/dev/null 2>&1 || die "cloudflared package installation did not provide the executable."
   cloudflared --version
 }
 
@@ -112,6 +118,7 @@ cmd_install() {
   require_root
   [[ -f /opt/selfhosted-runner-kit/compose.yaml ]] || die "Install the panel first at /opt/selfhosted-runner-kit."
   command -v systemctl >/dev/null 2>&1 || die "systemd is required."
+  [[ ! -e "$SERVICE_FILE" ]] || die "Tunnel service already exists; use status or rotate instead of reinstalling."
   verify_origin
   log "Before continuing, create a Cloudflare Tunnel and configure its public hostname."
   log "Create a Cloudflare Access self-hosted application and an allow policy for your administrators."
