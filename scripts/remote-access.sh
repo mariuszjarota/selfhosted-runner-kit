@@ -4,7 +4,6 @@
 set -Eeuo pipefail
 
 readonly CONFIG_DIR="/etc/cloudflared"
-readonly CONFIG_FILE="${CONFIG_DIR}/config.yml"
 readonly CREDENTIAL_FILE="${CONFIG_DIR}/tunnel.token"
 readonly SERVICE_FILE="/etc/systemd/system/selfhosted-runner-kit-tunnel.service"
 readonly SERVICE_NAME="selfhosted-runner-kit-tunnel"
@@ -30,24 +29,21 @@ EOF
 }
 
 install_cloudflared() {
-  if command -v cloudflared >/dev/null 2>&1; then return; fi
+  if command -v cloudflared >/dev/null 2>&1; then
+    cloudflared --version
+    return
+  fi
   . /etc/os-release
   [[ "${ID:-}" == debian || "${ID:-}" == ubuntu ]] || die "Debian/Ubuntu only."
-  local arch package
-  case "$(dpkg --print-architecture)" in
-    amd64) arch=amd64 ;;
-    arm64) arch=arm64 ;;
-    armhf) arch=arm ;;
-    *) die "Unsupported architecture: $(dpkg --print-architecture)" ;;
-  esac
-  package="$(mktemp)"
-  trap 'rm -f "$package"' RETURN
-  curl --fail --silent --show-error --location \
-    "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${arch}" \
-    --output "$package"
-  install -o root -g root -m 0755 "$package" /usr/local/bin/cloudflared
-  rm -f "$package"
-  trap - RETURN
+  install -d -m 0755 /usr/share/keyrings
+  curl --fail --silent --show-error --location https://pkg.cloudflare.com/cloudflare-main.gpg \
+    -o /usr/share/keyrings/cloudflare-main.gpg
+  chmod 0644 /usr/share/keyrings/cloudflare-main.gpg
+  printf '%s\n' "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
+    >/etc/apt/sources.list.d/cloudflared.list
+  apt-get update
+  apt-get install -y cloudflared
+  cloudflared --version
 }
 
 read_token() {
@@ -76,16 +72,6 @@ read_token() {
   unset token
 }
 
-write_config() {
-  cat >"$CONFIG_FILE" <<EOF
-# Managed by selfhosted-runner-kit. Do not put credentials in this file.
-url: ${ORIGIN}
-loglevel: info
-EOF
-  chown root:root "$CONFIG_FILE"
-  chmod 0600 "$CONFIG_FILE"
-}
-
 write_service() {
   cat >"$SERVICE_FILE" <<EOF
 [Unit]
@@ -99,7 +85,7 @@ User=root
 Group=root
 UMask=0077
 ExecStartPre=/usr/bin/test -s ${CREDENTIAL_FILE}
-ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --config ${CONFIG_FILE} run --token-file ${CREDENTIAL_FILE}
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file ${CREDENTIAL_FILE}
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true
@@ -133,7 +119,6 @@ cmd_install() {
   log "The panel's own password login remains required; enable TOTP as an additional control."
   read_token
   install_cloudflared
-  write_config
   write_service
   systemctl enable "$SERVICE_NAME"
   systemctl start "$SERVICE_NAME"
@@ -168,7 +153,7 @@ cmd_rotate() {
 cmd_remove() {
   require_root
   if [[ -f "$SERVICE_FILE" ]]; then systemctl disable --now "$SERVICE_NAME" || true; fi
-  rm -f "$SERVICE_FILE" "$CONFIG_FILE" "$CREDENTIAL_FILE"
+  rm -f "$SERVICE_FILE" "$CREDENTIAL_FILE"
   rmdir "$CONFIG_DIR" 2>/dev/null || true
   systemctl daemon-reload
   log "Tunnel service and local credentials removed. Delete/revoke the tunnel and hostname in Cloudflare separately."
