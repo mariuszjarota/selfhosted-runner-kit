@@ -13,7 +13,7 @@ The panel has access to the Docker daemon socket. Docker daemon access is effect
 
 ## Master password
 
-The installer hashes the master password using Argon2id. The plaintext password is not written to disk. The signed session cookie is HttpOnly, SameSite=Strict, time-limited and Secure by default.
+The installer hashes the master password using Argon2id. The plaintext password is not written to disk. The signed session cookie is HttpOnly, SameSite=Strict and time-limited. COOKIE_SECURE defaults to false for localhost/SSH-tunnel access; set it to true when serving the panel through HTTPS.
 
 To generate a new hash, run this on the server:
 
