@@ -6,7 +6,7 @@ The panel has access to the Docker daemon socket. Docker daemon access is effect
 
 - Keep port 8080 bound to loopback.
 - Use HTTPS for remote browser access.
-- Keep .env readable only by root.
+- Keep .env readable only by root. It contains the session signing secret and the Fernet key used to encrypt GitHub PATs stored in SQLite. Back up .env and the database together; losing the encryption key makes stored PATs unrecoverable.
 - Use a unique master password of at least 12 characters.
 - Use narrowly scoped, short-lived GitHub tokens.
 - Treat workflow code and third-party actions as untrusted.
