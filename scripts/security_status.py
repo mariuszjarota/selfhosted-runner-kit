@@ -145,6 +145,7 @@ def badge_document(
     status = "unknown"
     message = "report unavailable"
     color = "lightgrey"
+    badge_checked_at: str | None = None
     try:
         report = json.loads(report_path.read_text(encoding="utf-8"))
         if not isinstance(report, dict) or report.get("schema_version") != 1:
@@ -162,6 +163,7 @@ def badge_document(
             checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00"))
             if checked_at.tzinfo is None:
                 raise ValueError("Report timestamp has no timezone.")
+            badge_checked_at = isoformat(checked_at)
             age = utc_now() - checked_at.astimezone(timezone.utc)
             if age < timedelta(0):
                 raise ValueError("Report timestamp is in the future.")
@@ -194,11 +196,68 @@ def badge_document(
                     message, color = f"failed · {timestamp}", "red"
     except (AttributeError, OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
         pass
-    badge = {"schemaVersion": 1, "label": label, "message": message, "color": color}
+    badge = {
+        "schemaVersion": 1,
+        "label": label,
+        "message": message,
+        "color": color,
+        "status": status,
+        "checked_at": badge_checked_at,
+    }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(badge, indent=2) + "\n", encoding="utf-8")
     return badge
 
+
+
+
+def refresh_badge_document(
+    input_path: Path,
+    output_path: Path,
+    label: str,
+    max_age_hours: int = 192,
+) -> dict[str, Any]:
+    status = "unknown"
+    message = "report unavailable"
+    color = "lightgrey"
+    checked_at_text: str | None = None
+    try:
+        badge = json.loads(input_path.read_text(encoding="utf-8"))
+        if not isinstance(badge, dict) or badge.get("schemaVersion") != 1:
+            raise ValueError("Unsupported badge schema.")
+        label = badge.get("label") or label
+        checked_at_text = badge.get("checked_at")
+        status = badge.get("status", "unknown")
+        if status not in ("passed", "findings", "failed") or not checked_at_text:
+            status, message, color = "unknown", "not checked", "lightgrey"
+            checked_at_text = None
+        else:
+            checked_at = datetime.fromisoformat(checked_at_text.replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                raise ValueError("Badge timestamp has no timezone.")
+            age = utc_now() - checked_at.astimezone(timezone.utc)
+            if age < timedelta(0):
+                raise ValueError("Badge timestamp is in the future.")
+            if age > timedelta(hours=max_age_hours):
+                status, message, color = "unknown", "stale", "lightgrey"
+            else:
+                message = badge.get("message", "report unavailable")
+                color = badge.get("color", "lightgrey")
+    except (AttributeError, OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+        status, message, color = "unknown", "report unavailable", "lightgrey"
+        checked_at_text = None
+
+    refreshed = {
+        "schemaVersion": 1,
+        "label": label,
+        "message": message,
+        "color": color,
+        "status": status,
+        "checked_at": checked_at_text,
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(refreshed, indent=2) + "\\n", encoding="utf-8")
+    return refreshed
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -214,15 +273,19 @@ def main() -> int:
         if command == "clamav":
             sub.add_argument("--error")
 
-    badge = subparsers.add_parser("badge")
-    badge.add_argument("--input", required=True, type=Path)
-    badge.add_argument("--output", required=True, type=Path)
-    badge.add_argument("--label", required=True)
-    badge.add_argument("--max-age-hours", type=int, default=192)
+    for command in ("badge", "refresh"):
+        badge = subparsers.add_parser(command)
+        badge.add_argument("--input", required=True, type=Path)
+        badge.add_argument("--output", required=True, type=Path)
+        badge.add_argument("--label", required=True)
+        badge.add_argument("--max-age-hours", type=int, default=192)
 
     args = parser.parse_args()
     if args.command == "badge":
         badge_document(args.input, args.label, args.output, args.max_age_hours)
+        return 0
+    if args.command == "refresh":
+        refresh_badge_document(args.input, args.output, args.label, args.max_age_hours)
         return 0
 
     try:
