@@ -30,7 +30,7 @@ You need a Cloudflare account, a domain whose authoritative DNS zone is active i
 3. Select **Create a tunnel**, choose **Cloudflared**, and give it a recognizable name such as `runner-kit`.
 4. Select the Linux server environment only to display the token-based installation instructions. Do not copy or run the suggested service command on the server; the project installer handles the systemd service.
 5. Copy the tunnel token. Treat it as a password: anyone holding it may connect a connector to your tunnel.
-6. In the tunnel's **Public Hostnames** configuration, add one hostname, for example `runners.example.com`. Set the service type to HTTP and the origin to `127.0.0.1:8080`. Do not add a wildcard or any additional origin routes.
+6. In the tunnel's **Public Hostnames** configuration, add one hostname, for example `runners.example.com`. Set the service type to HTTP and the origin URL to `http://127.0.0.1:8080`. Save the remotely managed tunnel configuration in Cloudflare. Do not add a wildcard or any additional origin routes.
 
 Cloudflare's UI and menu wording can change. Follow the current Cloudflare dashboard labels for creating a Cloudflared tunnel and adding a public hostname.
 
@@ -54,11 +54,11 @@ sudo bash scripts/remote-access.sh install
 
 The script verifies that the panel health endpoint is available on loopback, downloads the Cloudflare `cloudflared` Linux binary if it is not already installed, and prompts for the tunnel token with terminal echo disabled. The token is stored in `/etc/cloudflared/tunnel.token`, owned by root with mode `0600`. The directory is mode `0700`. The token is not written to the repository, shell history, unit file, or service logs.
 
-The script installs a systemd service that starts at boot and restarts after failures. It does not open firewall ports, alter Compose networking, or create Cloudflare DNS/Access policies. Configure those in the Cloudflare dashboard first.
+The script installs `cloudflared` from Cloudflare's signed APT repository and creates a systemd service that starts at boot and restarts after failures. It uses the remotely managed tunnel configuration saved in Cloudflare; no local `config.yml` is created. It does not open firewall ports, alter Compose networking, or create Cloudflare DNS/Access policies. Configure those in the Cloudflare dashboard first. The installed `cloudflared` package receives security updates through normal APT upgrades.
 
 ## 4. Set secure session cookies
 
-The public browser connection uses HTTPS at Cloudflare. Set `COOKIE_SECURE=true` in `/opt/selfhosted-runner-kit/.env` and recreate the panel:
+The public browser connection uses HTTPS at Cloudflare. Set `COOKIE_SECURE=true` in `/opt/selfhosted-runner-kit/.env` and recreate the panel. The origin connection from `cloudflared` to the panel remains HTTP over loopback only:
 
 ```bash
 sudo sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' /opt/selfhosted-runner-kit/.env
@@ -112,7 +112,7 @@ sudo journalctl -u selfhosted-runner-kit-tunnel -f
 ## 7. Rotate a leaked or expiring token
 
 1. In Cloudflare, open the tunnel and rotate/regenerate its connector token using the current dashboard action.
-2. On the server, run `sudo bash scripts/remote-access.sh rotate` and paste the new token twice at the hidden prompts.
+2. On the server, run `sudo bash scripts/remote-access.sh rotate` and paste the new token twice at the hidden prompts. The script updates the root-only token file and restarts the connector.
 3. Verify that the connector becomes healthy in Cloudflare and that the hostname still works through Access.
 4. Only then revoke the old token in Cloudflare if it was not invalidated by rotation.
 
