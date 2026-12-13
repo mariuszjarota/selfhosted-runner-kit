@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -27,6 +27,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clamav clamav-freshclam
-          sudo freshclam
-      - name: Scan tracked source files
-        run: clamscan --recursive --infected --exclude-dir=.git .
+      - name: Update signatures and scan source
+        run: |
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --stdout
+          clamscan --recursive --infected --exclude-dir=.git .
