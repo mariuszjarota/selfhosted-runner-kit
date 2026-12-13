@@ -28,6 +28,7 @@ class RunnerManager:
             raise ValueError("Unsupported runner scope.")
         token = registration_token(scope, target, pat, settings.github_api_url)
         runner_id = str(uuid.uuid4())
+        name = f"{name}-{runner_id[:8]}"
         container_name = "skr-runner-" + runner_id[:8]
         env = {"RUNNER_NAME": name, "RUNNER_TOKEN": token, "LABELS": labels,
                "RUNNER_WORKDIR": "/_work", "RUNNER_SCOPE": scope, "DISABLE_AUTO_UPDATE": "true"}
