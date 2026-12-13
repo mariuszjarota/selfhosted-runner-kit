@@ -73,29 +73,6 @@ The script creates a systemd service that starts at boot and restarts after fail
 
 Keep the local origin on loopback. Verify the panel still works locally and that the browser's session cookie has the Secure, HttpOnly and SameSite attributes. Secure cookies require HTTPS in the browser. Do not use HTTP public hostnames.
 
-## 5. Verify the deployment
-
-Run:
-
-```bash
-sudo bash scripts/remote-access.sh status
-sudo systemctl is-enabled selfhosted-runner-kit-tunnel
-sudo systemctl is-active selfhosted-runner-kit-tunnel
-curl -fsS http://127.0.0.1:8080/healthz
-sudo docker compose -f /opt/selfhosted-runner-kit/compose.yaml ps
-```
-
-From a private/incognito browser session:
-
-- Opening the hostname must first show the Cloudflare Access identity challenge.
-- An identity not allowed by the policy must be denied.
-- An allowed administrator must pass Access and then see the Runner Kit sign-in page.
-- Sign in using the panel master password and verify TOTP if enabled.
-- Confirm the browser uses HTTPS and session cookies are Secure and HttpOnly.
-- Confirm only the intended panel hostname exists in tunnel Public Hostnames.
-- Confirm the server does not listen on public TCP ports 8080, 2375 or 2376. The panel remains mapped to `127.0.0.1:8080`.
-
-Do not consider the deployment complete until every check above passes.
 
 ## 6. Manage the tunnel
 
