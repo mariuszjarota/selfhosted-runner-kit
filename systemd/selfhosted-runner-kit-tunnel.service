@@ -1,0 +1,26 @@
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+# Installed and maintained by scripts/remote-access.sh.
+# This template intentionally contains no tunnel credentials.
+[Unit]
+Description=Self-hosted Runner Kit Cloudflare Tunnel
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+ExecStartPre=/usr/bin/test -s /etc/cloudflared/tunnel.token
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --config /etc/cloudflared/config.yml run --token-file /etc/cloudflared/tunnel.token
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc/cloudflared
+
+[Install]
+WantedBy=multi-user.target
