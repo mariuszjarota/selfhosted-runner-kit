@@ -10,7 +10,7 @@ Prefer a fine-grained PAT with the shortest practical expiry and access to only 
 2. Select Repository or Organization.
 3. Paste a canonical URL, such as https://github.com/acme/project or https://github.com/acme.
 4. Enter a runner name, PAT, TTL and labels.
-5. Click Create runner. The PAT is used to request a temporary registration token and is not persisted.
+5. Click Create runner. The PAT is used to request a temporary registration token and is encrypted at rest in SQLite so the scheduler can unregister the runner when its TTL expires. The encryption key remains in .env.
 
 ## Use it in a workflow
 
