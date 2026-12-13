@@ -153,9 +153,9 @@ cmd_status() {
 cmd_rotate() {
   require_root
   [[ -f "$SERVICE_FILE" ]] || die "Tunnel is not installed."
-  systemctl stop "$SERVICE_NAME"
   read_token rotate
-  systemctl start "$SERVICE_NAME"
+  systemctl restart "$SERVICE_NAME"
+  systemctl is-active --quiet "$SERVICE_NAME" || die "Tunnel did not become active; inspect journalctl -u $SERVICE_NAME."
   log "New token installed. Confirm tunnel connectivity in Cloudflare before revoking the old token."
 }
 
