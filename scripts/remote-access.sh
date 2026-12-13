@@ -29,8 +29,8 @@ EOF
 }
 
 install_cloudflared() {
-  if command -v cloudflared >/dev/null 2>&1; then
-    cloudflared --version
+  if [[ -x /usr/bin/cloudflared ]]; then
+    /usr/bin/cloudflared --version
     return
   fi
   . /etc/os-release
@@ -48,8 +48,8 @@ install_cloudflared() {
     >/etc/apt/sources.list.d/cloudflared.list
   apt-get update
   apt-get install -y cloudflared
-  command -v cloudflared >/dev/null 2>&1 || die "cloudflared package installation did not provide the executable."
-  cloudflared --version
+  [[ -x /usr/bin/cloudflared ]] || die "cloudflared package installation did not provide /usr/bin/cloudflared."
+  /usr/bin/cloudflared --version
 }
 
 read_token() {
@@ -125,7 +125,6 @@ cmd_install() {
   log "Route only your hostname to ${ORIGIN}; do not route Docker, runner, database, or health endpoints."
   log "The panel's own password login remains required; enable TOTP as an additional control."
   install_cloudflared
-  [[ -x /usr/bin/cloudflared ]] || die "Expected executable /usr/bin/cloudflared after package installation."
   read_token
   write_service
   systemctl enable "$SERVICE_NAME"
