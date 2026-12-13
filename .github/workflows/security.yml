@@ -188,11 +188,11 @@ jobs:
           ref: main
       - name: Download available scanner reports
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           pattern: security-reports-*
           path: security-reports
           merge-multiple: true
-          if-no-artifact-found: ignore
       - name: Generate freshness-aware Shields endpoint documents
         run: |
           mkdir -p "$RUNNER_TEMP/security-status"
