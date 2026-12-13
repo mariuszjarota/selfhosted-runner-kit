@@ -17,7 +17,7 @@ scanner reports and link to the workflow history.
 Scanner jobs do not retain checkout credentials. The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
 inside that disposable job environment to resolve the full dependency graph. GuardDog
 then inspects the resolved package versions from a generated requirements file. Scanner
-tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.9.0); ClamAV
+tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.10.1); ClamAV
 comes from the Ubuntu runner package repositories. The ClamAV report stores its engine
 version and the signature database version separately when the version output exposes it.
 
