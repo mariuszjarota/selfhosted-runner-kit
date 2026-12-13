@@ -256,7 +256,7 @@ def refresh_badge_document(
         "checked_at": checked_at_text,
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(refreshed, indent=2) + "\\n", encoding="utf-8")
+    output_path.write_text(json.dumps(refreshed, indent=2) + "\n", encoding="utf-8")
     return refreshed
 
 def main() -> int:
