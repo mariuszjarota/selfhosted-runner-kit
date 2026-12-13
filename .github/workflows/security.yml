@@ -221,5 +221,9 @@ jobs:
           fi
           cp "$RUNNER_TEMP"/security-status/*.json .
           git add clamav.json dependency-malware.json dependency-vulnerabilities.json
-          git commit -m "Publish automated security scan status" || exit 0
+          if git diff --cached --quiet; then
+            echo "Security status documents are unchanged."
+            exit 0
+          fi
+          git commit -m "Publish automated security scan status"
           git push origin security-status
