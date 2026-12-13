@@ -116,7 +116,94 @@ verify_origin() {
 
 cmd_install() {
   require_root
+  [[ -t 0 ]] || die "Run this command interactively so the tunnel token can be entered without echo."
   [[ -f /opt/selfhosted-runner-kit/compose.yaml ]] || die "Install the panel first at /opt/selfhosted-runner-kit."
+  [[ -f /opt/selfhosted-runner-kit/.env ]] || die "Missing /opt/selfhosted-runner-kit/.env."
+  grep -Eq '^COOKIE_SECURE=true
+  log "Before continuing, create a Cloudflare Tunnel and configure its public hostname."
+  log "Create a Cloudflare Access self-hosted application and an allow policy for your administrators."
+  log "Route only your hostname to ${ORIGIN}; do not route Docker, runner, database, or health endpoints."
+  log "The panel's own password login remains required; enable TOTP as an additional control."
+  local access_confirm
+  read -r -p "Confirm Cloudflare Access is configured and unauthenticated access is denied [y/N]: " access_confirm
+  [[ "$access_confirm" == [yY] ]] || die "Configure and verify Cloudflare Access before enabling the tunnel."
+  unset access_confirm
+  install_cloudflared
+  read_token
+  write_service
+  systemctl enable "$SERVICE_NAME"
+  systemctl start "$SERVICE_NAME"
+  if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+    die "Tunnel service failed to start. Inspect journalctl -u $SERVICE_NAME."
+  fi
+  log "Tunnel service is active. Verify Cloudflare Access and end-to-end HTTPS before use."
+}
+
+cmd_status() {
+  require_root
+  if [[ ! -f "$SERVICE_FILE" ]]; then log "Tunnel is not installed."; return 0; fi
+  systemctl --no-pager --full status "$SERVICE_NAME" || true
+  if [[ -f "$CREDENTIAL_FILE" ]]; then
+    local mode owner
+    mode="$(stat -c '%a' "$CREDENTIAL_FILE")"
+    owner="$(stat -c '%U:%G' "$CREDENTIAL_FILE")"
+    [[ "$mode" == 600 && "$owner" == root:root ]] || log "WARNING: credential ownership/mode is not root:root 600."
+  fi
+}
+
+cmd_rotate() {
+  require_root
+  [[ -f "$SERVICE_FILE" && -f "$CREDENTIAL_FILE" ]] || die "Tunnel is not installed."
+  local backup
+  backup="$(mktemp "${CONFIG_DIR}/.previous-token.XXXXXX")"
+  chmod 0600 "$backup"
+  cp --preserve=mode,ownership "$CREDENTIAL_FILE" "$backup"
+  trap "rm -f \'$backup'" EXIT
+  if ! read_token rotate; then
+    rm -f "$backup"
+    return 1
+  fi
+  if ! systemctl restart "$SERVICE_NAME" || ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    install -o root -g root -m 0600 "$backup" "$CREDENTIAL_FILE"
+    systemctl restart "$SERVICE_NAME" || true
+    rm -f "$backup"
+    die "New token failed to start the tunnel; previous token restored. Inspect journalctl -u $SERVICE_NAME."
+  fi
+  rm -f "$backup"
+  trap - EXIT
+  log "New token installed. Confirm tunnel connectivity in Cloudflare before revoking the old token."
+}
+
+cmd_remove() {
+  require_root
+  if [[ -f "$SERVICE_FILE" ]]; then systemctl disable --now "$SERVICE_NAME" || true; fi
+  rm -f "$SERVICE_FILE" "$CREDENTIAL_FILE"
+  rmdir "$CONFIG_DIR" 2>/dev/null || true
+  systemctl daemon-reload
+  log "Tunnel service and local credentials removed. Delete/revoke the tunnel and hostname in Cloudflare separately."
+}
+
+command="${1:-}"
+case "$command" in
+  install) cmd_install ;;
+  status) cmd_status ;;
+  start|stop|restart)
+    require_root
+    [[ -f "$SERVICE_FILE" ]] || die "Tunnel is not installed."
+    systemctl "$command" "$SERVICE_NAME"
+    ;;
+  logs)
+    require_root
+    [[ -f "$SERVICE_FILE" ]] || die "Tunnel is not installed."
+    journalctl -u "$SERVICE_NAME" -n 100 --no-pager
+    ;;
+  rotate) cmd_rotate ;;
+  remove) cmd_remove ;;
+  -h|--help|"") usage ;;
+  *) usage; die "Unknown command: $command" ;;
+esac
+ /opt/selfhosted-runner-kit/.env || die "Set COOKIE_SECURE=true in /opt/selfhosted-runner-kit/.env and recreate the panel before enabling remote access."
   command -v systemctl >/dev/null 2>&1 || die "systemd is required."
   [[ ! -e "$SERVICE_FILE" ]] || die "Tunnel service already exists; use status or rotate instead of reinstalling."
   verify_origin
