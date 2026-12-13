@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 import docker
-from docker.errors import DockerException, NotFound
+from docker.errors import DockerException, ImageNotFound, NotFound
 from app.config import settings
 from app.github_api import registration_token, list_runners, unregister_runner
 from app.notifications import send_email, report_issue
@@ -37,6 +37,10 @@ class RunnerManager:
             env["REPO_URL"] = target_url
         else:
             env["ORG_NAME"] = target
+        try:
+            self.client.images.get(settings.runner_image)
+        except ImageNotFound:
+            self.client.images.pull(settings.runner_image)
         try:
             container = self.client.containers.run(
                 settings.runner_image, name=container_name, detach=True, environment=env,
