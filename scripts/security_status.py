@@ -85,12 +85,14 @@ def guarddog_report(
             run_results = run.get("results", [])
             if not isinstance(run_results, list):
                 raise ValueError("SARIF results must be an array.")
+            if not isinstance(run, dict) or any(not isinstance(item, dict) for item in run_results):
+                raise ValueError("SARIF run and result entries must be objects.")
             results.extend(run_results)
         if exit_code not in (0, 1):
             raise ValueError(f"GuardDog exited with code {exit_code}.")
         if exit_code == 1 and not results:
             raise ValueError("GuardDog reported failure without SARIF findings.")
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return _base_report("guarddog", scope, tool_version, "failed", None, None, str(exc))
     findings = len(results)
     return _base_report(
@@ -112,9 +114,11 @@ def pip_audit_report(
             raise ValueError("pip-audit dependencies must be an array.")
         findings = 0
         for dependency in dependencies:
+            if not isinstance(dependency, dict):
+                raise ValueError("pip-audit dependency entries must be objects.")
             vulnerabilities = dependency.get("vulns", [])
-            if not isinstance(vulnerabilities, list):
-                raise ValueError("pip-audit vulnerability list must be an array.")
+            if not isinstance(vulnerabilities, list) or any(not isinstance(item, dict) for item in vulnerabilities):
+                raise ValueError("pip-audit vulnerability entries must be objects in an array.")
             findings += len(vulnerabilities)
         if exit_code not in (0, 1):
             raise ValueError(f"pip-audit exited with code {exit_code}.")
@@ -139,27 +143,42 @@ def badge_document(
     color = "lightgrey"
     try:
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00"))
-        if checked_at.tzinfo is None:
-            raise ValueError("Report timestamp has no timezone.")
-        age = utc_now() - checked_at.astimezone(timezone.utc)
+        if not isinstance(report, dict) or report.get("schema_version") != 1:
+            raise ValueError("Unsupported or malformed report schema.")
+        if report.get("scanner") not in ("clamav", "guarddog", "pip-audit"):
+            raise ValueError("Unknown scanner in report.")
         report_status = report.get("status")
-        if age < timedelta(0):
-            raise ValueError("Report timestamp is in the future.")
-        if age > timedelta(hours=max_age_hours):
-            status, message, color = "unknown", "stale", "lightgrey"
-        elif report_status not in ("passed", "findings", "failed"):
+        if report_status not in ("passed", "findings", "failed"):
             status, message, color = "unknown", "not checked", "lightgrey"
         else:
-            status = report_status
-            timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00"))
+            if checked_at.tzinfo is None:
+                raise ValueError("Report timestamp has no timezone.")
+            age = utc_now() - checked_at.astimezone(timezone.utc)
+            if age < timedelta(0):
+                raise ValueError("Report timestamp is in the future.")
             count = report.get("finding_count")
-            if status == "passed":
-                message, color = f"clean · {timestamp}", "brightgreen"
-            elif status == "findings":
-                message, color = f"{count} finding(s) · {timestamp}", "orange"
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError("Report finding count is invalid.")
+            if report_status == "passed" and count != 0:
+                raise ValueError("A clean report cannot contain findings.")
+            if report_status == "findings" and count == 0:
+                raise ValueError("A findings report must contain at least one finding.")
+            if report_status in ("passed", "findings"):
+                completed_at = datetime.fromisoformat(report["completed_at"].replace("Z", "+00:00"))
+                if completed_at.tzinfo is None or completed_at > checked_at:
+                    raise ValueError("Report completion timestamp is invalid.")
+            if age > timedelta(hours=max_age_hours):
+                status, message, color = "unknown", "stale", "lightgrey"
             else:
-                message, color = f"failed · {timestamp}", "red"
+                status = report_status
+                timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                if status == "passed":
+                    message, color = f"clean · {timestamp}", "brightgreen"
+                elif status == "findings":
+                    message, color = f"{count} finding(s) · {timestamp}", "orange"
+                else:
+                    message, color = f"failed · {timestamp}", "red"
     except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
         pass
     badge = {"schemaVersion": 1, "label": label, "message": message, "color": color}
