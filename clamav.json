@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "label": "ClamAV",
-  "message": "not checked",
-  "color": "lightgrey"
+  "message": "clean \u00b7 2026-12-14 00:31 UTC",
+  "color": "brightgreen",
+  "status": "passed",
+  "checked_at": "2026-12-14T00:31:53Z"
 }
