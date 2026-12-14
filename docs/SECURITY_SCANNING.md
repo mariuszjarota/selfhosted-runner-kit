@@ -46,7 +46,16 @@ tool version, finding count and (for ClamAV) signature database version when ava
   than 192 hours. Unknown is never rendered as green.
 
 The GuardDog normalized report records scanned package count, risk count, low-risk package
-count, and suspicious/high-risk package count. The pip-audit finding count deduplicates
+count, reviewed exception count, and suspicious/high-risk package count. The only reviewed
+exceptions are exact-version matches:
+- Pygments 2.21.0: the Tcl lexer contains the official Tcl documentation URL as static
+  metadata, and the APL lexer uses Unicode glyphs as language syntax.
+- Ruff 0.17.7: the official wheel contains the expected native executable for the Rust
+  linter.
+Each exception is tied to specific GuardDog rule IDs and includes its rationale in the
+normalized report. A package version change or any additional, unreviewed rule remains
+actionable. PyYAML was removed by dropping unused Uvicorn standard extras; the application
+does not import or use YAML. The pip-audit finding count deduplicates
 package/version/advisory tuples so repeated resolver entries do not inflate the total.
 The workflow uploads normalized reports and available scanner output as artifacts for
 30 days. It does not publish the resolved dependency list. A failed or missing artifact
