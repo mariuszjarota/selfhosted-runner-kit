@@ -510,3 +510,23 @@ def test_guarddog_does_not_allowlist_unreviewed_high_risk_yaml_loader():
     assert report["status"] == "findings"
     assert report["finding_count"] == 1
     assert report["reviewed_exception_count"] == 0
+
+
+
+def test_guarddog_reviewed_exceptions_never_suppress_high_risk_scores():
+    packages = [{
+        "dependency": "Pygments",
+        "version": "2.21.0",
+        "result": {
+            "issues": 2,
+            "errors": {},
+            "risk_score": {"label": "high_risk", "score": 7.1},
+            "risks": [
+                {"threat_rule": "threat-network-exfiltration"},
+                {"threat_rule": "threat-runtime-obfuscation-unicode"},
+            ],
+        },
+    }]
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    assert report["status"] == "findings"
+    assert report["reviewed_exception_count"] == 0
