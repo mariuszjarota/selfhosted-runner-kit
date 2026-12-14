@@ -26,7 +26,12 @@ completes with a failure.
 ## Issue contents and deduplication
 
 The reporter retrieves job metadata through the Actions API and creates or updates one
-open issue for each workflow/job/branch tuple. Each report includes the workflow and job,
+open issue for each workflow/job/branch tuple. If the completed run is visible before its
+job list has propagated, the reporter retries the job lookup three times with a short
+backoff before creating a workflow-level fallback issue. If the same run attempt is
+delivered again after job metadata becomes available, that fallback issue is enriched
+in place with the job-specific marker, title, and details instead of creating a duplicate.
+Each report includes the workflow and job,
 branch, event, commit SHA, actor, failure timestamp, run/attempt URL, job URL, and failed
 step names when GitHub provides them. If GitHub reports a failed workflow but no failed
 job metadata, a workflow-level fallback issue is created with the run link.
@@ -79,4 +84,5 @@ job and is visible in its logs; the original CI/security run remains failed inde
    job fails visibly with the GitHub API permission error rather than succeeding silently.
 
 The repository unit tests exercise the reporter's filtering, job discovery, fallback,
-deduplication, idempotency, pagination, untrusted metadata handling, and API error paths.
+deduplication, idempotency, delayed-metadata retries and fallback reconciliation, pagination,
+untrusted metadata handling, and API error paths.

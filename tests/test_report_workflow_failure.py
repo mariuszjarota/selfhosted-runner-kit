@@ -120,15 +120,56 @@ class FailureReporterTests(unittest.TestCase):
         self.assertNotEqual(issue_key(1, "test", "main"), issue_key(2, "test", "main"))
         self.assertNotEqual(issue_key(1, "test", "main"), issue_key(1, "other", "main"))
 
-    def test_uses_workflow_level_fallback_when_jobs_list_is_empty(self):
+    def test_uses_workflow_level_fallback_when_jobs_list_stays_empty(self):
         with patch(
             "scripts.report_workflow_failure.api_request",
-            side_effect=[{"jobs": []}, [], {"number": 10}],
-        ) as request:
+            side_effect=[{"jobs": []}, {"jobs": []}, {"jobs": []}, [], {"number": 10}],
+        ) as request, patch("scripts.report_workflow_failure.time.sleep"):
             report_run(event(), REPOSITORY, TOKEN, SERVER)
         body = request.call_args_list[-1].args[3]["body"]
         self.assertIn("job metadata unavailable", body)
         self.assertIn("/actions/runs/123", body)
+        self.assertEqual(request.call_count, 5)
+
+    def test_retries_when_job_metadata_is_temporarily_empty(self):
+        job = failed_job()
+        with patch(
+            "scripts.report_workflow_failure.paginated_get",
+            side_effect=[[], [job], []],
+        ) as get_page, patch(
+            "scripts.report_workflow_failure.api_request",
+            return_value={"number": 44},
+        ) as request, patch("scripts.report_workflow_failure.time.sleep") as sleep:
+            report_run(event(), REPOSITORY, TOKEN, SERVER)
+        self.assertEqual(get_page.call_count, 3)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(request.call_args.args[0], "POST")
+        self.assertIn("python-dependencies", request.call_args.args[3]["title"])
+
+    def test_enriches_existing_fallback_issue_when_same_run_job_metadata_arrives(self):
+        fallback_name = "Workflow-level failure (job metadata unavailable)"
+        fallback_key = issue_key(456, fallback_name, "main")
+        fallback_marker = f"<!-- selfhosted-runner-kit-failure:{fallback_key} -->"
+        run_marker = "<!-- selfhosted-runner-kit-run:123:1 -->"
+        fallback = {
+            "number": 45,
+            "title": "Automated CI failure: Security / Workflow-level failure",
+            "body": "\\n".join([fallback_marker, run_marker, "Original fallback report"]),
+        }
+        with patch(
+            "scripts.report_workflow_failure.paginated_get",
+            side_effect=[[failed_job()], [fallback]],
+        ), patch("scripts.report_workflow_failure.api_request", return_value={}) as request:
+            report_run(event(), REPOSITORY, TOKEN, SERVER)
+        self.assertEqual(request.call_args.args[0], "PATCH")
+        self.assertEqual(request.call_args.args[1], f"/repos/{REPOSITORY}/issues/45")
+        payload = request.call_args.args[3]
+        self.assertIn("python-dependencies", payload["title"])
+        self.assertIn(fallback_marker, payload["body"])
+        self.assertIn("fallback-adopted", payload["body"])
+        self.assertIn("selfhosted-runner-kit-failure:", payload["body"])
+        self.assertIn("Job metadata received", payload["body"])
+        self.assertIn("Original fallback report", payload["body"])
 
     def test_does_not_create_issue_when_jobs_api_permission_fails(self):
         with patch(

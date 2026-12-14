@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -133,9 +134,14 @@ def issue_key(workflow_id: Any, job_name: str, branch: str) -> str:
 
 
 def failed_jobs(repository: str, run_id: int, token: str) -> list[dict[str, Any]]:
-    """Fetch failed jobs and reject API failures; never fetch or publish raw logs."""
-    jobs = paginated_get(f"/repos/{repository}/actions/runs/{run_id}/jobs", token)
-    return [job for job in jobs if job.get("conclusion") in FAILED_CONCLUSIONS]
+    """Retry briefly for Actions API propagation before using a workflow-level fallback."""
+    for attempt in range(3):
+        jobs = paginated_get(f"/repos/{repository}/actions/runs/{run_id}/jobs", token)
+        failures = [job for job in jobs if job.get("conclusion") in FAILED_CONCLUSIONS]
+        if failures or attempt == 2:
+            return failures
+        time.sleep(1 << attempt)
+    return []
 
 
 def run_url(server_url: str, repository: str, run_id: int) -> str:
@@ -198,12 +204,19 @@ def report_run(event: dict[str, Any], repository: str, token: str, server_url: s
     workflow_id = run.get("workflow_id")
     branch = safe_text(run.get("head_branch"))
     workflow = safe_text(run.get("name"))
+    fallback_job_name = "Workflow-level failure (job metadata unavailable)"
     jobs = failed_jobs(repository, run_id, token)
     if not jobs:
-        jobs = [{"name": "Workflow-level failure (job metadata unavailable)", "conclusion": "failure"}]
+        jobs = [{"name": fallback_job_name, "conclusion": "failure"}]
 
     open_issues = paginated_get(f"/repos/{repository}/issues?state=open", token)
     issue_base = f"/repos/{repository}/issues"
+    fallback_marker = (
+        f"<!-- selfhosted-runner-kit-failure:"
+        f"{issue_key(workflow_id, fallback_job_name, branch)} -->"
+    )
+    fallback_adopted_marker = "<!-- selfhosted-runner-kit-fallback-adopted -->"
+    fallback_run_marker = f"<!-- selfhosted-runner-kit-run:{run_id}:{attempt} -->"
     for job in jobs:
         job_name = safe_text(job.get("name"))
         key = issue_key(workflow_id, job_name, branch)
@@ -219,6 +232,47 @@ def report_run(event: dict[str, Any], repository: str, token: str, server_url: s
             ),
             None,
         )
+        if not existing and job_name != fallback_job_name:
+            fallback_issue = next(
+                (
+                    issue
+                    for issue in open_issues
+                    if "pull_request" not in issue
+                    and fallback_marker in str(issue.get("body") or "")
+                    and fallback_run_marker in str(issue.get("body") or "")
+                    and fallback_adopted_marker not in str(issue.get("body") or "")
+                ),
+                None,
+            )
+            if fallback_issue:
+                body = str(fallback_issue.get("body") or "")
+                updated = (
+                    body.rstrip()
+                    + "\n\n---\n\n"
+                    + fallback_adopted_marker
+                    + "\n"
+                    + marker
+                    + "\n"
+                    + run_marker
+                    + "\n"
+                    + "## Job metadata received"
+                    + "\n\n"
+                    + details
+                    + "\n"
+                )
+                api_request(
+                    "PATCH",
+                    f"{issue_base}/{fallback_issue['number']}",
+                    token,
+                    {"title": title, "body": updated},
+                )
+                fallback_issue["title"] = title
+                fallback_issue["body"] = updated
+                print(
+                    f"Updated fallback issue #{fallback_issue['number']} with "
+                    f"job metadata for {workflow} / {job_name}."
+                )
+                continue
         if existing:
             body = str(existing.get("body") or "")
             if run_marker in body:
