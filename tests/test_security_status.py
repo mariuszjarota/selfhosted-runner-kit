@@ -191,6 +191,7 @@ def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
         "checked_at": timestamp,
         "completed_at": timestamp,
         "finding_count": 0,
+        "scanned_file_count": 42,
     }
     missing.write_text(json.dumps(report), encoding="utf-8")
     badge = badge_document(missing, "ClamAV", output)
