@@ -47,6 +47,7 @@ interpolated into shell commands.
 The reporting job requests only:
 
 - `actions: read` to identify failed jobs and steps;
+- `contents: read` to check out the trusted default-branch reporter code;
 - `issues: write` to create or update tracking issues.
 
 The workflow checks out only the trusted default branch, with checkout credentials
@@ -56,9 +57,9 @@ request code, download artifacts, or publish log excerpts. This is important bec
 upstream pull request comes from a fork.
 
 If repository or organization Actions policy restricts `GITHUB_TOKEN` permissions,
-allow the workflow's explicit `actions: read` and `issues: write` permissions. An API,
-permission, malformed-response, or network error fails the reporter job and is visible
-in its logs; the original CI/security run remains failed independently.
+allow the workflow's explicit `actions: read`, `contents: read`, and `issues: write`
+permissions. An API, permission, malformed-response, or network error fails the reporter
+job and is visible in its logs; the original CI/security run remains failed independently.
 
 ## Manual verification
 
