@@ -75,23 +75,39 @@ def clamav_report(
     tool_version: str,
     error: str | None = None,
 ) -> dict[str, Any]:
-    match = re.search(r"Infected files:\s*(\d+)", output)
-    if error or exit_code not in (0, 1) or match is None:
-        return _base_report(
+    infected_match = re.search(r"Infected files:\s*(\d+)", output)
+    scanned_match = re.search(r"Scanned files:\s*(\d+)", output)
+    if error or exit_code not in (0, 1) or infected_match is None or scanned_match is None:
+        report = _base_report(
             "clamav", scope, tool_version, "failed", None, None,
-            error or f"ClamAV did not produce a valid summary (exit code {exit_code}).",
+            error or f"ClamAV did not produce a valid scan summary (exit code {exit_code}).",
         )
-    findings = int(match.group(1))
+        report["scanned_file_count"] = int(scanned_match.group(1)) if scanned_match else None
+        return report
+
+    scanned_files = int(scanned_match.group(1))
+    findings = int(infected_match.group(1))
+    if scanned_files <= 0:
+        report = _base_report(
+            "clamav", scope, tool_version, "failed", findings, None,
+            "ClamAV reported zero scanned files; a clean result cannot be established.",
+        )
+        report["scanned_file_count"] = scanned_files
+        return report
     if (exit_code == 0 and findings != 0) or (exit_code == 1 and findings == 0):
-        return _base_report(
+        report = _base_report(
             "clamav", scope, tool_version, "failed", findings, None,
             "ClamAV exit code and infected-file count are inconsistent.",
         )
-    return _base_report(
+        report["scanned_file_count"] = scanned_files
+        return report
+
+    report = _base_report(
         "clamav", scope, tool_version,
         "findings" if findings else "passed", findings, isoformat(utc_now()),
     )
-
+    report["scanned_file_count"] = scanned_files
+    return report
 
 def guarddog_report(
     document_text: str,
