@@ -75,6 +75,23 @@ def validate_badge_url(label: str, badge_url: str) -> str:
     return endpoint
 
 
+def unwrap_github_image_proxy(rendered_url: str) -> str:
+    """Decode GitHub's Camo image proxy URL to the original external image URL."""
+    parsed = urlsplit(rendered_url)
+    if parsed.netloc != "camo.githubusercontent.com":
+        return rendered_url
+    segments = parsed.path.strip("/").split("/")
+    if len(segments) != 2 or not re.fullmatch(r"[0-9a-fA-F]+", segments[1]):
+        raise ValueError("GitHub rendered an unrecognized Camo image proxy URL.")
+    try:
+        original_url = bytes.fromhex(segments[1]).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("GitHub Camo URL does not contain a valid encoded image URL.") from exc
+    if not original_url.startswith("https://img.shields.io/endpoint?"):
+        raise ValueError("GitHub Camo URL does not point to the expected Shields endpoint.")
+    return original_url
+
+
 def validate_status_document(label: str, payload: bytes) -> dict[str, object]:
     try:
         document = json.loads(payload.decode("utf-8"))
@@ -155,24 +172,28 @@ def validate_rendered_badges(markdown: str, token: str | None) -> None:
                 f"found {len(rendered_urls)}."
             )
         rendered_url = rendered_urls[0]
-        if rendered_url != markdown_url:
+        source_url = unwrap_github_image_proxy(rendered_url)
+        if source_url != markdown_url:
             raise ValueError(
                 f"{label}: GitHub rendered a different badge URL than the Markdown source; "
-                f"Markdown={markdown_url!r}, rendered={rendered_url!r}."
+                f"Markdown={markdown_url!r}, rendered source={source_url!r}."
             )
 
-        endpoint = validate_badge_url(label, rendered_url)
+        endpoint = validate_badge_url(label, source_url)
         endpoint_payload, _ = request_bytes(endpoint, None)
         document = validate_status_document(label, endpoint_payload)
         if document["status"] == "low_risk" and document["color"] != "yellow":
             raise ValueError(f"{label}: low-risk results must remain visibly yellow.")
 
-        image_payload, image_type = request_bytes(rendered_url, None)
+        image_payload, image_type = request_bytes(source_url, None)
         image_text = image_payload.decode("utf-8", errors="replace").lower()
         if "image/svg+xml" not in image_type or "<svg" not in image_text:
             raise ValueError(f"{label}: Shields did not return an SVG badge (Content-Type: {image_type}).")
         if "custom badge invalid query parameter" in image_text:
             raise ValueError(f"{label}: Shields rejected the rendered badge URL.")
+        proxy_payload, proxy_type = request_bytes(rendered_url, None)
+        if "image/svg+xml" not in proxy_type or "<svg" not in proxy_payload.decode("utf-8", errors="replace").lower():
+            raise ValueError(f"{label}: GitHub Camo did not return the rendered SVG badge (Content-Type: {proxy_type})."
         print(f"OK: {label}: {document['status']} ({document['checked_at'] or 'timestamp unavailable'})")
 
 
