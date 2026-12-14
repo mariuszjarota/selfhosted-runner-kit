@@ -1,0 +1,58 @@
+name: CI failure count
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-status-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Calculate the rolling CI failure count
+        id: metric
+        continue-on-error: true
+        run: |
+          python scripts/ci_failures.py --output "$RUNNER_TEMP/ci-failures.json"
+      - name: Publish the endpoint document
+        shell: bash
+        run: |
+          test -s "$RUNNER_TEMP/ci-failures.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin security-status >/dev/null 2>&1; then
+            git fetch origin security-status
+            git checkout -B security-status FETCH_HEAD
+          else
+            git checkout --orphan security-status
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp "$RUNNER_TEMP/ci-failures.json" ci-failures.json
+          git add ci-failures.json
+          if git diff --cached --quiet; then
+            echo "CI failure count endpoint is unchanged."
+          else
+            git commit -m "Publish rolling CI failure count"
+            git push origin security-status
+          fi
+      - name: Fail the workflow when the metric could not be refreshed
+        if: steps.metric.outcome != 'success'
+        run: |
+          echo "CI failure count is unavailable; the endpoint was updated to an explicit unavailable state." >&2
+          exit 1
