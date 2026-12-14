@@ -31,10 +31,10 @@ jobs:
         run: |
           python "$RUNNER_TEMP/security_status.py" refresh \
             --input clamav.json --output clamav.json --label ClamAV --max-age-hours 192
-          python scripts/security_status.py refresh \
+          python "$RUNNER_TEMP/security_status.py" refresh \
             --input dependency-malware.json --output dependency-malware.json \
             --label "Dependency malware" --max-age-hours 192
-          python scripts/security_status.py refresh \
+          python "$RUNNER_TEMP/security_status.py" refresh \
             --input dependency-vulnerabilities.json --output dependency-vulnerabilities.json \
             --label "Dependency vulnerabilities" --max-age-hours 192
       - name: Publish freshness changes
