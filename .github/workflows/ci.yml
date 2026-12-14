@@ -20,6 +20,10 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check app tests scripts
       - run: pytest
+      - name: Validate rendered README security badges and live Shields endpoints
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/validate_security_badges.py
   shell:
     runs-on: ubuntu-latest
     steps:
