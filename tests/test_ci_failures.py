@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.ci_failures import (
     PAGE_SIZE,
     count_failures,
     endpoint_document,
+    main,
     write_document,
 )
 
@@ -116,6 +118,18 @@ class CIFailureCountTests(unittest.TestCase):
             ("unavailable", "lightgrey"),
         )
         self.assertEqual(zero["cacheSeconds"], 300)
+
+    def test_cli_publishes_unavailable_document_when_api_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "ci-failures.json"
+            with (
+                patch("sys.argv", ["ci_failures.py", "--output", str(output)]),
+                patch("scripts.ci_failures.fetch_page", side_effect=RuntimeError("API down")),
+            ):
+                self.assertEqual(main(), 1)
+            document = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(document["message"], "unavailable")
+            self.assertIn("updated_at", document)
 
     def test_rejects_negative_counts(self):
         with self.assertRaisesRegex(ValueError, "cannot be negative"):
