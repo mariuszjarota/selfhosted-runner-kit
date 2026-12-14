@@ -595,7 +595,7 @@ def test_manual_rollback_refuses_to_race_with_an_active_update(env):
         before = (env.root / "VERSION").read_text()
         record = env.up.rollback()
     assert record["outcome"] == "failed"
-    assert "holds" in record["reason"]
+    assert "update.lock" in record["reason"]
     assert (env.root / "VERSION").read_text() == before
     assert env.docker.commands("up") == []
 
