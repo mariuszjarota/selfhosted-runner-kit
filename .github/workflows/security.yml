@@ -206,6 +206,22 @@ jobs:
           pattern: security-reports-*
           path: security-reports
           merge-multiple: true
+      - name: Validate downloaded scanner reports
+        env:
+          CLAMAV_RESULT: ${{ needs.clamav.result }}
+          PYTHON_RESULT: ${{ needs.python-dependencies.result }}
+        run: |
+          if [ "$CLAMAV_RESULT" = "success" ] && [ ! -s security-reports/clamav.json ]; then
+            echo "ClamAV completed successfully but its normalized report is missing." >&2
+            exit 1
+          fi
+          if [ "$PYTHON_RESULT" = "success" ] && {
+            [ ! -s security-reports/dependency-malware.json ] ||
+            [ ! -s security-reports/dependency-vulnerabilities.json ]
+          }; then
+            echo "The dependency scan completed successfully but one or more normalized reports are missing." >&2
+            exit 1
+          fi
       - name: Generate freshness-aware Shields endpoint documents
         run: |
           mkdir -p "$RUNNER_TEMP/security-status"
