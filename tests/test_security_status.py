@@ -453,3 +453,42 @@ def test_guarddog_allowlist_does_not_hide_new_versions_or_unknown_rules():
     packages[0]["version"] = "2.21.0"
     packages[0]["result"]["risks"].append({"threat_rule": "new-unreviewed-rule"})
     assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "findings"
+
+
+
+def test_guarddog_badge_exposes_reviewed_exceptions(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    packages = [
+        {
+            "dependency": "Pygments",
+            "version": "2.21.0",
+            "result": {
+                "issues": 2,
+                "errors": {},
+                "risk_score": {"label": "suspicious", "score": 6.9},
+                "risks": [
+                    {"threat_rule": "threat-network-exfiltration"},
+                    {"threat_rule": "threat-runtime-obfuscation-unicode"},
+                ],
+            },
+        },
+        {
+            "dependency": "ruff",
+            "version": "0.17.7",
+            "result": {
+                "issues": 1,
+                "errors": {},
+                "risk_score": {"label": "suspicious", "score": 5.5},
+                "risks": [{"threat_rule": "bundled_binary"}],
+            },
+        },
+    ]
+    report_path.write_text(
+        json.dumps(guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")),
+        encoding="utf-8",
+    )
+    badge = badge_document(report_path, "Dependency malware", output)
+    assert badge["status"] == "low_risk"
+    assert badge["color"] == "yellow"
+    assert "2 reviewed exception(s)" in badge["message"]
