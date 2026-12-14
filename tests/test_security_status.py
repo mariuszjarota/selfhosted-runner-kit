@@ -38,19 +38,87 @@ def test_clamav_missing_summary_and_inconsistent_exit_are_failed():
     assert clamav_report("Infected files: 0", 1, "source", "1")["status"] == "failed"
 
 
-def test_guarddog_clean_and_findings_are_distinguished():
-    clean = json.dumps({"version": "2.1.0", "runs": [{"results": []}]})
-    findings = json.dumps({"version": "2.1.0", "runs": [{"results": [{"ruleId": "suspicious"}]}]})
-    assert guarddog_report(clean, 0, "resolved dependencies", "3.2.0")["status"] == "passed"
-    report = guarddog_report(findings, 1, "resolved dependencies", "3.2.0")
+def test_guarddog_uses_package_risk_scores_not_raw_capability_matches():
+    packages = [
+        {
+            "dependency": "ordinary-library",
+            "version": "1.0",
+            "result": {
+                "issues": 77,
+                "errors": {},
+                "risk_score": {"label": "no_risks_detected", "score": 0.0},
+                "risks": [],
+            },
+        },
+        {
+            "dependency": "low-risk-library",
+            "version": "2.0",
+            "result": {
+                "issues": 2,
+                "errors": {},
+                "risk_score": {"label": "low", "score": 4.9},
+                "risks": [{"name": "risk.filesystem"}],
+            },
+        },
+        {
+            "dependency": "suspicious-library",
+            "version": "3.0",
+            "result": {
+                "issues": 4,
+                "errors": {},
+                "risk_score": {"label": "suspicious", "score": 5.8},
+                "risks": [{"name": "risk.network"}],
+            },
+        },
+    ]
+    report = guarddog_report(json.dumps(packages), 0, "resolved dependencies", "3.2.0")
     assert report["status"] == "findings"
+    assert report["package_count"] == 3
+    assert report["raw_issue_count"] == 83
+    assert report["risk_count"] == 2
+    assert report["low_risk_count"] == 1
     assert report["finding_count"] == 1
+
+
+def test_guarddog_low_risk_is_non_blocking_but_reported():
+    packages = [{
+        "dependency": "low-risk-library",
+        "version": "1.0",
+        "result": {
+            "issues": 1,
+            "errors": {},
+            "risk_score": {"label": "low", "score": 4.0},
+            "risks": [{"name": "risk.runtime"}],
+        },
+    }]
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    assert report["status"] == "low_risk"
+    assert report["finding_count"] == 0
+    assert report["low_risk_count"] == 1
+
+
+def test_guarddog_rule_execution_errors_and_inconsistent_scores_fail_closed():
+    packages = [{
+        "dependency": "example",
+        "version": "1.0",
+        "result": {
+            "issues": 0,
+            "errors": {"rule": "failed to execute"},
+            "risk_score": {"label": "no_risks_detected", "score": 0.0},
+            "risks": [],
+        },
+    }]
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "failed"
+    packages[0]["result"]["errors"] = {}
+    packages[0]["result"]["risk_score"] = {"label": "high_risk", "score": 2.0}
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "failed"
 
 
 def test_guarddog_missing_or_invalid_report_is_failed():
     assert guarddog_report("", 0, "dependencies", "3.2.0")["status"] == "failed"
-    assert guarddog_report('{"runs":[]}', 0, "dependencies", "3.2.0")["status"] == "failed"
-    assert guarddog_report('{"runs":[{"results":[]}] }', 2, "dependencies", "3.2.0")["status"] == "failed"
+    assert guarddog_report("[]", 0, "dependencies", "3.2.0")["status"] == "failed"
+    assert guarddog_report("not json", 0, "dependencies", "3.2.0")["status"] == "failed"
+    assert guarddog_report("[]", 2, "dependencies", "3.2.0")["status"] == "failed"
 
 
 def test_pip_audit_clean_and_vulnerable_results():
@@ -113,7 +181,7 @@ def test_badge_colors_findings_and_failed_without_greenwashing(tmp_path):
     report_path.write_text(json.dumps({**base, "status": "findings"}), encoding="utf-8")
     badge = badge_document(report_path, "GuardDog", output)
     assert badge["color"] == "orange"
-    assert "3 finding(s)" in badge["message"]
+    assert "3 suspicious package(s)" in badge["message"]
 
     report_path.write_text(
         json.dumps({**base, "status": "failed", "finding_count": None, "completed_at": None}),
