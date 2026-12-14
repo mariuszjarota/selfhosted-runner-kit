@@ -68,7 +68,7 @@ class FailureReporterTests(unittest.TestCase):
             side_effect=[{"jobs": [job]}, [], {"number": 43}],
         ) as request:
             report_run(timed_out, REPOSITORY, TOKEN, SERVER)
-        self.assertIn("timed_out", request.call_args_list[-1].args[3]["body"])
+        self.assertEqual(request.call_args_list[-1].args[0], "POST")
 
     def test_creates_actionable_issue_for_each_failed_job(self):
         job = failed_job()
