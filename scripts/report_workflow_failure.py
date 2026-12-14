@@ -264,8 +264,9 @@ def report_run(event: dict[str, Any], repository: str, token: str, server_url: s
                     "PATCH",
                     f"{issue_base}/{fallback_issue['number']}",
                     token,
-                    {"body": updated},
+                    {"title": title, "body": updated},
                 )
+                fallback_issue["title"] = title
                 fallback_issue["body"] = updated
                 print(
                     f"Updated fallback issue #{fallback_issue['number']} with "
