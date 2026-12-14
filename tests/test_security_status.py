@@ -267,6 +267,21 @@ def test_badge_never_marks_incomplete_clean_report_as_green(tmp_path):
     assert badge["color"] == "lightgrey"
     assert badge["message"] == "report unavailable"
 
+    report_path.write_text(json.dumps({
+        "schema_version": 1,
+        "scanner": "clamav",
+        "scope": "source tree",
+        "tool_version": "ClamAV 1.4",
+        "status": "passed",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "finding_count": 0,
+        "scanned_file_count": 0,
+    }), encoding="utf-8")
+    badge = badge_document(report_path, "ClamAV", output)
+    assert badge["color"] == "lightgrey"
+    assert badge["message"] == "report unavailable"
+
 
 
 def test_badge_marks_a_valid_zero_finding_report_green(tmp_path):
