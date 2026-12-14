@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "label": "CI failures (main, 30d)",
+  "message": "39",
+  "color": "red",
+  "namedLogo": "githubactions",
+  "cacheSeconds": 300,
+  "updated_at": "2026-12-14T00:52:01.074049+00:00"
+}
