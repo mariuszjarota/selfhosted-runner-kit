@@ -261,7 +261,8 @@ def badge_document(
                 if completed_at.tzinfo is None or completed_at > checked_at:
                     raise ValueError("Report completion timestamp is invalid.")
             if age > timedelta(hours=max_age_hours):
-                status, message, color = "unknown", "stale", "lightgrey"
+                timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                status, message, color = "unknown", f"stale · {timestamp}", "lightgrey"
             else:
                 status = report_status
                 timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -331,7 +332,8 @@ def refresh_badge_document(
             if age < timedelta(0):
                 raise ValueError("Badge timestamp is in the future.")
             if age > timedelta(hours=max_age_hours):
-                status, message, color = "unknown", "stale", "lightgrey"
+                timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                status, message, color = "unknown", f"stale · {timestamp}", "lightgrey"
             else:
                 message = badge.get("message", "report unavailable")
                 color = badge.get("color", "lightgrey")
