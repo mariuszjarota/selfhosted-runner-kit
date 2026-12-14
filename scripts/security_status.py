@@ -305,6 +305,14 @@ def badge_document(
                     raise ValueError("Report finding count is invalid.")
             elif isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("Report finding count is invalid.")
+            if report.get("scanner") == "clamav":
+                scanned_file_count = report.get("scanned_file_count")
+                if (
+                    isinstance(scanned_file_count, bool)
+                    or not isinstance(scanned_file_count, int)
+                    or scanned_file_count <= 0
+                ):
+                    raise ValueError("ClamAV report must include a positive scanned-file count.")
             low_risk_count = report.get("low_risk_count", 0)
             if isinstance(low_risk_count, bool) or not isinstance(low_risk_count, int) or low_risk_count < 0:
                 raise ValueError("Report low-risk package count is invalid.")
