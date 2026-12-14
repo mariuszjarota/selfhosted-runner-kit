@@ -9,6 +9,7 @@ from scripts.validate_security_badges import (
     extract_markdown_badges,
     validate_badge_url,
     validate_status_document,
+    unwrap_github_image_proxy,
 )
 
 
@@ -86,3 +87,27 @@ def test_status_document_rejects_invalid_or_greenwashed_payloads(changes):
     document.update(changes)
     with pytest.raises(ValueError):
         validate_status_document("Dependency malware", json.dumps(document).encode())
+
+
+
+def test_github_camo_proxy_is_decoded_before_comparing_the_rendered_badge():
+    original = (
+        "https://img.shields.io/endpoint?url="
+        "https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit"
+        "%2Fsecurity-status%2Fdependency-malware.json"
+    )
+    camo_url = f"https://camo.githubusercontent.com/abc123/{original.encode().hex()}"
+    assert unwrap_github_image_proxy(camo_url) == original
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://camo.githubusercontent.com/hash/not-hex",
+        "https://camo.githubusercontent.com/hash/00",
+        "https://camo.githubusercontent.com/hash/68747470733a2f2f6578616d706c652e636f6d",
+    ],
+)
+def test_github_camo_proxy_rejects_malformed_or_unexpected_targets(url):
+    with pytest.raises(ValueError):
+        unwrap_github_image_proxy(url)
