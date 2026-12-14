@@ -98,7 +98,7 @@ def validate_status_document(label: str, payload: bytes) -> dict[str, object]:
     ):
         raise ValueError(f"{label}: endpoint color is not a valid Shields color.")
     status = document.get("status")
-    if status not in {"passed", "low_risk", "findings", "failed", "unknown"}:
+    if not isinstance(status, str) or status not in {"passed", "low_risk", "findings", "failed", "unknown"}:
         raise ValueError(f"{label}: missing or invalid explicit status.")
     if status == "unknown" and color != "lightgrey":
         raise ValueError(f"{label}: unknown status must not use a success color.")
