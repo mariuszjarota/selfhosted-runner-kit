@@ -26,7 +26,7 @@ VALID_COLORS = {
     "blue", "lightgrey", "success", "important", "critical", "informational",
     "inactive", "blueviolet", "ff69b4", "9cf",
 }
-BADGE_PATTERN = re.compile(r"!?\[([^\]]+)\]\((https://img\.shields\.io/endpoint\?[^)]+)\)")
+BADGE_PATTERN = re.compile(r"!\[([^\]]+)\]\((https://img\.shields\.io/endpoint\?[^)]+)\)")
 
 
 class ImageParser(HTMLParser):
