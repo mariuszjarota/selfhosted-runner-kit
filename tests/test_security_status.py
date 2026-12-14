@@ -400,3 +400,56 @@ def test_daily_refresh_preserves_recent_low_risk_badges(tmp_path):
     refreshed = refresh_badge_document(badge_path, badge_path, "Dependency malware")
     assert refreshed["status"] == "low_risk"
     assert refreshed["color"] == "yellow"
+
+
+
+def test_guarddog_allows_only_exact_reviewed_package_versions_and_rules():
+    packages = [
+        {
+            "dependency": "Pygments",
+            "version": "2.21.0",
+            "result": {
+                "issues": 2,
+                "errors": {},
+                "risk_score": {"label": "suspicious", "score": 6.9},
+                "risks": [
+                    {"threat_rule": "threat-network-exfiltration"},
+                    {"threat_rule": "threat-runtime-obfuscation-unicode"},
+                ],
+            },
+        },
+        {
+            "dependency": "ruff",
+            "version": "0.17.7",
+            "result": {
+                "issues": 1,
+                "errors": {},
+                "risk_score": {"label": "suspicious", "score": 5.5},
+                "risks": [{"threat_rule": "bundled_binary"}],
+            },
+        },
+    ]
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    assert report["status"] == "low_risk"
+    assert report["finding_count"] == 0
+    assert report["low_risk_count"] == 2
+    assert report["reviewed_exception_count"] == 2
+    assert report["reviewed_exception_risk_count"] == 3
+    assert len(report["reviewed_exceptions"]) == 2
+
+
+def test_guarddog_allowlist_does_not_hide_new_versions_or_unknown_rules():
+    packages = [{
+        "dependency": "Pygments",
+        "version": "2.22.0",
+        "result": {
+            "issues": 3,
+            "errors": {},
+            "risk_score": {"label": "suspicious", "score": 6.9},
+            "risks": [{"threat_rule": "threat-network-exfiltration"}],
+        },
+    }]
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "findings"
+    packages[0]["version"] = "2.21.0"
+    packages[0]["result"]["risks"].append({"threat_rule": "new-unreviewed-rule"})
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "findings"
