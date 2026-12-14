@@ -51,12 +51,24 @@ def failed_job(job_id=789, name="python-dependencies"):
 
 class FailureReporterTests(unittest.TestCase):
     def test_ignores_success_cancelled_and_skipped_runs_without_api_calls(self):
-        for conclusion in ("success", "cancelled", "skipped"):
+        for conclusion in ("success", "cancelled", "skipped", "neutral", "stale"):
             with self.subTest(conclusion=conclusion), patch(
                 "scripts.report_workflow_failure.api_request"
             ) as request:
                 self.assertEqual(report_run(event(conclusion=conclusion), REPOSITORY, TOKEN, SERVER), 0)
                 request.assert_not_called()
+
+    def test_reports_timed_out_workflow_runs(self):
+        timed_out = event()
+        timed_out["workflow_run"]["conclusion"] = "timed_out"
+        job = failed_job()
+        job["conclusion"] = "timed_out"
+        with patch(
+            "scripts.report_workflow_failure.api_request",
+            side_effect=[{"jobs": [job]}, [], {"number": 43}],
+        ) as request:
+            report_run(timed_out, REPOSITORY, TOKEN, SERVER)
+        self.assertIn("timed_out", request.call_args_list[-1].args[3]["body"])
 
     def test_creates_actionable_issue_for_each_failed_job(self):
         job = failed_job()
