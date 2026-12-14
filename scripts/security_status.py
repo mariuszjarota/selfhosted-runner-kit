@@ -229,7 +229,7 @@ def badge_document(
         if not isinstance(report.get("tool_version"), str) or not report["tool_version"].strip():
             raise ValueError("Report tool version is missing.")
         report_status = report.get("status")
-        if report_status not in ("passed", "findings", "failed"):
+        if report_status not in ("passed", "low_risk", "findings", "failed"):
             status, message, color = "unknown", "not checked", "lightgrey"
         else:
             checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00"))
@@ -247,11 +247,16 @@ def badge_document(
                     raise ValueError("Report finding count is invalid.")
             elif isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("Report finding count is invalid.")
-            if report_status == "passed" and count != 0:
-                raise ValueError("A clean report cannot contain findings.")
+            low_risk_count = report.get("low_risk_count", 0)
+            if isinstance(low_risk_count, bool) or not isinstance(low_risk_count, int) or low_risk_count < 0:
+                raise ValueError("Report low-risk package count is invalid.")
+            if report_status == "passed" and (count != 0 or low_risk_count != 0):
+                raise ValueError("A clean report cannot contain findings or low-risk packages.")
+            if report_status == "low_risk" and (count != 0 or low_risk_count == 0):
+                raise ValueError("A low-risk report must contain low-risk packages only.")
             if report_status == "findings" and count == 0:
                 raise ValueError("A findings report must contain at least one finding.")
-            if report_status in ("passed", "findings"):
+            if report_status in ("passed", "low_risk", "findings"):
                 completed_at = datetime.fromisoformat(report["completed_at"].replace("Z", "+00:00"))
                 if completed_at.tzinfo is None or completed_at > checked_at:
                     raise ValueError("Report completion timestamp is invalid.")
@@ -261,9 +266,21 @@ def badge_document(
                 status = report_status
                 timestamp = checked_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
                 if status == "passed":
-                    message, color = f"clean · {timestamp}", "brightgreen"
+                    message = (
+                        f"no suspicious packages · {timestamp}"
+                        if report.get("scanner") == "guarddog"
+                        else f"clean · {timestamp}"
+                    )
+                    color = "brightgreen"
+                elif status == "low_risk":
+                    message, color = f"{low_risk_count} low-risk package(s) · {timestamp}", "yellow"
                 elif status == "findings":
-                    message, color = f"{count} finding(s) · {timestamp}", "orange"
+                    message = (
+                        f"{count} suspicious package(s) · {timestamp}"
+                        if report.get("scanner") == "guarddog"
+                        else f"{count} finding(s) · {timestamp}"
+                    )
+                    color = "orange"
                 else:
                     message, color = f"failed · {timestamp}", "red"
     except (AttributeError, OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
@@ -303,7 +320,7 @@ def refresh_badge_document(
         if status == "unknown":
             message = badge.get("message", "not checked")
             color = "lightgrey"
-        elif status not in ("passed", "findings", "failed") or not checked_at_text:
+        elif status not in ("passed", "low_risk", "findings", "failed") or not checked_at_text:
             status, message, color = "unknown", "not checked", "lightgrey"
             checked_at_text = None
         else:
