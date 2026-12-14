@@ -492,3 +492,21 @@ def test_guarddog_badge_exposes_reviewed_exceptions(tmp_path):
     assert badge["status"] == "low_risk"
     assert badge["color"] == "yellow"
     assert "2 reviewed exception(s)" in badge["message"]
+
+
+
+def test_guarddog_does_not_allowlist_unreviewed_high_risk_yaml_loader():
+    packages = [{
+        "dependency": "PyYAML",
+        "version": "6.0.4",
+        "result": {
+            "issues": 1,
+            "errors": {},
+            "risk_score": {"label": "high_risk", "score": 8.8},
+            "risks": [{"threat_rule": "threat-runtime-dynamic-loader"}],
+        },
+    }]
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    assert report["status"] == "findings"
+    assert report["finding_count"] == 1
+    assert report["reviewed_exception_count"] == 0
