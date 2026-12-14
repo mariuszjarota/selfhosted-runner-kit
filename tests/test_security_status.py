@@ -16,6 +16,7 @@ def test_clamav_clean_scan_is_passed():
     report = clamav_report("Scanned files: 42\nInfected files: 0\n", 0, "source tree", "ClamAV 1.4")
     assert report["status"] == "passed"
     assert report["finding_count"] == 0
+    assert report["scanned_file_count"] == 42
     assert report["completed_at"].endswith("Z")
     assert report["signature_version"] is None
 
