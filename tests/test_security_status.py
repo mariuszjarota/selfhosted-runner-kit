@@ -246,3 +246,21 @@ def test_daily_refresh_rejects_missing_or_future_timestamps(tmp_path):
         refreshed = refresh_badge_document(badge_path, badge_path, "ClamAV")
         assert refreshed["status"] == "unknown"
         assert refreshed["color"] == "lightgrey"
+
+
+
+def test_daily_refresh_preserves_already_unknown_stale_badges(tmp_path):
+    badge_path = tmp_path / "status.json"
+    old = datetime.now(timezone.utc) - timedelta(days=10)
+    badge_path.write_text(json.dumps({
+        "schemaVersion": 1,
+        "label": "ClamAV",
+        "message": "stale",
+        "color": "lightgrey",
+        "status": "unknown",
+        "checked_at": old.isoformat().replace("+00:00", "Z"),
+    }), encoding="utf-8")
+    refreshed = refresh_badge_document(badge_path, badge_path, "ClamAV")
+    assert refreshed["status"] == "unknown"
+    assert refreshed["message"] == "stale"
+    assert refreshed["checked_at"] is not None
