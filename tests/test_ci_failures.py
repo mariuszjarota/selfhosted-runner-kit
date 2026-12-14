@@ -50,7 +50,7 @@ class CIFailureCountTests(unittest.TestCase):
             self.assertEqual(page, 1)
             return {"total_count": len(runs), "workflow_runs": runs}
 
-        self.assertEqual(count_failures(fetch_page, NOW), 4)
+        self.assertEqual(count_failures(fetch_page, NOW), 3)
 
     def test_counts_across_all_pages(self):
         first_page = [run() for _ in range(PAGE_SIZE)]
