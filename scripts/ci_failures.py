@@ -93,7 +93,7 @@ def count_failures(
 
 
 def fetch_page(page: int, created_filter: str) -> dict[str, Any]:
-    """Fetch one public GitHub Actions API page without requiring a token."""
+    """Fetch one Actions API page, authenticating when a workflow token is available."""
     query = urlencode(
         {
             "branch": "main",
@@ -103,14 +103,15 @@ def fetch_page(page: int, created_filter: str) -> dict[str, Any]:
             "page": page,
         }
     )
-    request = Request(
-        f"{API_URL}?{query}",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "selfhosted-runner-kit-ci-failure-counter",
-        },
-    )
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "selfhosted-runner-kit-ci-failure-counter",
+    }
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(f"{API_URL}?{query}", headers=headers)
     try:
         with urlopen(request, timeout=30) as response:
             payload = json.load(response)
@@ -155,7 +156,7 @@ def write_document(path: Path, document: dict[str, Any]) -> None:
         ) as temporary:
             temporary_name = temporary.name
             json.dump(document, temporary, ensure_ascii=False, indent=2)
-            temporary.write("\n")
+            temporary.write("\\n")
         os.replace(temporary_name, path)
     finally:
         if temporary_name and os.path.exists(temporary_name):
