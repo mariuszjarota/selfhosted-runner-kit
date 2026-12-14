@@ -189,6 +189,9 @@ jobs:
   publish-status:
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [clamav, python-dependencies, trivy]
+    concurrency:
+      group: security-status-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
