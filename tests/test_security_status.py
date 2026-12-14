@@ -13,7 +13,7 @@ from scripts.security_status import (
 
 
 def test_clamav_clean_scan_is_passed():
-    report = clamav_report("Infected files: 0\n", 0, "source tree", "ClamAV 1.4")
+    report = clamav_report("Scanned files: 42\nInfected files: 0\n", 0, "source tree", "ClamAV 1.4")
     assert report["status"] == "passed"
     assert report["finding_count"] == 0
     assert report["completed_at"].endswith("Z")
@@ -21,7 +21,7 @@ def test_clamav_clean_scan_is_passed():
 
 
 def test_clamav_detection_is_findings_not_execution_failure():
-    report = clamav_report("Infected files: 2\n", 1, "source tree", "ClamAV 1.4")
+    report = clamav_report("Scanned files: 42\nInfected files: 2\n", 1, "source tree", "ClamAV 1.4")
     assert report["status"] == "findings"
     assert report["finding_count"] == 2
 
@@ -33,9 +33,11 @@ def test_clamav_database_update_failure_is_failed_without_completion():
     assert "freshclam failed" in report["error"]
 
 
-def test_clamav_missing_summary_and_inconsistent_exit_are_failed():
+def test_clamav_missing_summary_zero_scanned_files_and_inconsistent_exit_are_failed():
     assert clamav_report("scan interrupted", 0, "source", "1")["status"] == "failed"
-    assert clamav_report("Infected files: 0", 1, "source", "1")["status"] == "failed"
+    assert clamav_report("Infected files: 0", 0, "source", "1")["status"] == "failed"
+    assert clamav_report("Scanned files: 0\nInfected files: 0", 0, "source", "1")["status"] == "failed"
+    assert clamav_report("Scanned files: 42\nInfected files: 0", 1, "source", "1")["status"] == "failed"
 
 
 def test_guarddog_uses_package_risk_scores_not_raw_capability_matches():
@@ -269,7 +271,7 @@ def test_badge_never_marks_incomplete_clean_report_as_green(tmp_path):
 def test_badge_marks_a_valid_zero_finding_report_green(tmp_path):
     report_path = tmp_path / "report.json"
     output = tmp_path / "badge.json"
-    report = clamav_report("Infected files: 0", 0, "source tree", "ClamAV 1.4")
+    report = clamav_report("Scanned files: 42\nInfected files: 0", 0, "source tree", "ClamAV 1.4")
     report_path.write_text(json.dumps(report), encoding="utf-8")
     badge = badge_document(report_path, "ClamAV", output)
     assert badge["color"] == "brightgreen"
@@ -279,7 +281,7 @@ def test_badge_marks_a_valid_zero_finding_report_green(tmp_path):
 
 def test_clamav_report_extracts_signature_database_version():
     report = clamav_report(
-        "Infected files: 0",
+        "Scanned files: 42\nInfected files: 0",
         0,
         "source tree",
         "ClamAV 1.4.3/28000/Mon Dec 14 00:00:00 2026",
