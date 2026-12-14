@@ -468,11 +468,15 @@ def test_guarddog_allowlist_does_not_hide_new_versions_or_unknown_rules():
             "risks": [{"threat_rule": "threat-network-exfiltration"}],
         },
     }]
-    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "findings"
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")["status"] == "findings"
     packages[0]["version"] = "2.21.0"
     packages[0]["result"]["risks"].append({"threat_rule": "new-unreviewed-rule"})
-    assert guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")["status"] == "findings"
-
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")["status"] == "findings"
+    packages[0]["result"]["risks"] = [
+        {"threat_rule": "threat-network-exfiltration"},
+        {"threat_rule": "threat-runtime-obfuscation-unicode"},
+    ]
+    assert guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.3.0")["status"] == "findings"
 
 
 def test_guarddog_badge_exposes_reviewed_exceptions(tmp_path):
