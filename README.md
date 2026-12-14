@@ -1,6 +1,6 @@
 # Self-hosted Runner Kit
 
-[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE) [![CI](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml) [![Security workflow](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![ClamAV](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fclamav.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency malware](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-malware.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency vulnerabilities](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-vulnerabilities.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml)
+[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE) [![CI](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/ci.yml) [![Security workflow](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml/badge.svg)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![ClamAV](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fclamav.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency malware](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-malware.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml) [![Dependency vulnerabilities](https://img.shields.io/endpoint?url=https%3A%2Fraw.githubusercontent.com%2Fmariuszjarota%2Fselfhosted-runner-kit%2Fsecurity-status%2Fdependency-vulnerabilities.json)](https://github.com/mariuszjarota/selfhosted-runner-kit/actions/workflows/security.yml)
 
 A lightweight single-host control panel for containerized GitHub Actions self-hosted runners. Designed for Debian/Ubuntu VPS instances, including low-memory hosts. It uses Docker Engine, SQLite, FastAPI and the myoung34/github-runner image.
 
@@ -50,18 +50,26 @@ The PAT is encrypted at rest in SQLite using TOKEN_ENCRYPTION_KEY, then used for
 
 Copy .env.example to .env only for manual deployments. The installer creates a production .env with a random session secret and an Argon2id password hash. Never commit .env.
 
+The defaults below match both .env.example and the application's Settings defaults. The installer may write secure, installation-specific values.
+
 | Variable | Purpose | Default |
 |---|---|---|
 | MASTER_PASSWORD_HASH | Argon2id hash (required) | — |
 | SESSION_SECRET | Cookie signing secret (required) | — |
-| COOKIE_SECURE | Set true behind HTTPS | true |
+| TOKEN_ENCRYPTION_KEY | Fernet key used to encrypt stored GitHub PATs (required) | — |
+| COOKIE_SECURE | Secure session cookie; enable when accessing through HTTPS | false |
+| SESSION_TTL_HOURS | Session lifetime | 12 |
 | DEFAULT_TTL_HOURS | Default runner lifetime | 24 |
-| MAX_RUNNERS | Host safety limit | 2 |
+| MAX_TTL_HOURS | Maximum runner lifetime | 720 |
+| MAX_RUNNERS | Host safety limit | 1 |
+| RUNNER_IMAGE | Runner container image | myoung34/github-runner:latest |
 | RUNNER_MEMORY_LIMIT | Per-runner memory cap | 512m |
-| SMTP_* | Optional SMTP delivery | disabled |
+| RUNNER_CPUS | Per-runner CPU limit | 0.75 |
+| RUNNER_PIDS_LIMIT | Per-runner process limit | 256 |
+| SMTP_* | Optional SMTP delivery settings | disabled |
 | GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
 
-See the [installation](docs/INSTALLATION.md), [security scanning and public scan status](docs/SECURITY_SCANNING.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), usage, security/2FA, notifications/TTL and troubleshooting guides in docs/.
+See the guides for [installation](docs/INSTALLATION.md), [usage and runner management](docs/USAGE.md), [security and two-factor authentication](docs/SECURITY_AND_2FA.md), [notifications and TTL behavior](docs/NOTIFICATIONS_AND_TTL.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), [troubleshooting](docs/TROUBLESHOOTING.md), and [security scanning and public scan status](docs/SECURITY_SCANNING.md).
 
 ## Architecture and limitations
 
