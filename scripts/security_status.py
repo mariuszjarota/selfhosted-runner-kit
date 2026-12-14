@@ -305,7 +305,7 @@ def badge_document(
                     raise ValueError("Report finding count is invalid.")
             elif isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("Report finding count is invalid.")
-            if report.get("scanner") == "clamav":
+            if report.get("scanner") == "clamav" and report_status in ("passed", "findings"):
                 scanned_file_count = report.get("scanned_file_count")
                 if (
                     isinstance(scanned_file_count, bool)
