@@ -52,9 +52,10 @@ exceptions are exact-version matches:
   metadata, and the APL lexer uses Unicode glyphs as language syntax.
 - Ruff 0.17.7: the official wheel contains the expected native executable for the Rust
   linter.
-Each exception is tied to specific GuardDog rule IDs and includes its rationale in the
-normalized report. A package version change or any additional, unreviewed rule remains
-actionable. PyYAML was removed by dropping unused Uvicorn standard extras; the application
+Each exception is tied to GuardDog 3.2.0, an exact package version and specific
+rule IDs, and includes its rationale in the normalized report. Exceptions apply only to
+the suspicious score band; high-risk scores are always blocking. A package version change
+or any additional, unreviewed rule remains actionable. PyYAML was removed by dropping unused Uvicorn standard extras; the application
 does not import or use YAML. The pip-audit finding count deduplicates
 package/version/advisory tuples so repeated resolver entries do not inflate the total.
 The workflow uploads normalized reports and available scanner output as artifacts for
