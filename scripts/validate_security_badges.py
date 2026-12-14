@@ -157,7 +157,8 @@ def validate_rendered_badges(markdown: str, token: str | None) -> None:
         rendered_url = rendered_urls[0]
         if rendered_url != markdown_url:
             raise ValueError(
-                f"{label}: GitHub rendered a different badge URL than the Markdown source."
+                f"{label}: GitHub rendered a different badge URL than the Markdown source; "
+                f"Markdown={markdown_url!r}, rendered={rendered_url!r}."
             )
 
         endpoint = validate_badge_url(label, rendered_url)
