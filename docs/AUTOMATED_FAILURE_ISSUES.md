@@ -64,7 +64,7 @@ job and is visible in its logs; the original CI/security run remains failed inde
 
 ## Manual verification
 
-1. Run a controlled failing job in `CI` or `Security` on a test branch.
+1. Run a controlled failing job in `CI` on a test branch, or in `Security` through a pull request targeting `main` (or a manual dispatch from a test ref).
 2. Confirm `Automated failure issue` starts after the upstream run completes and the
    `report` job succeeds.
 3. Confirm one issue exists with the failed job, branch, event, SHA, actor, timestamp,
