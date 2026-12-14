@@ -139,11 +139,11 @@ jobs:
         run: |
           set +e
           timeout --signal=TERM --kill-after=30s 15m uvx --from guarddog==3.2.0 guarddog --log-level debug pypi verify \
-            security-reports/resolved-requirements.txt --output-format sarif \
-            > security-reports/guarddog.sarif 2> security-reports/guarddog.log
+            --output-format=json security-reports/resolved-requirements.txt \
+            > security-reports/guarddog.json 2> security-reports/guarddog.log
           scanner_rc=$?
           python scripts/security_status.py guarddog \
-            --input security-reports/guarddog.sarif \
+            --input security-reports/guarddog.json \
             --output security-reports/dependency-malware.json \
             --exit-code "$scanner_rc" \
             --scope "all resolved packages from requirements-dev.txt, including runtime requirements.txt" \
@@ -179,7 +179,7 @@ jobs:
           path: |
             security-reports/dependency-malware.json
             security-reports/dependency-vulnerabilities.json
-            security-reports/guarddog.sarif
+            security-reports/guarddog.json
             security-reports/guarddog.log
             security-reports/pip-audit.json
             security-reports/pip-audit.log
