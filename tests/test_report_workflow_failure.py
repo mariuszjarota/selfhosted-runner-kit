@@ -150,6 +150,24 @@ class FailureReporterTests(unittest.TestCase):
             self.assertEqual(len(paginated_get("/issues", TOKEN)), 100)
         self.assertEqual(request.call_count, 4)
 
+    def test_handles_missing_step_metadata_without_losing_the_failure_issue(self):
+        job = failed_job()
+        job["steps"] = None
+        with patch(
+            "scripts.report_workflow_failure.api_request",
+            side_effect=[{"jobs": [job]}, [], {"number": 12}],
+        ) as request:
+            report_run(event(), REPOSITORY, TOKEN, SERVER)
+        self.assertIn("Failed steps:** Not available", request.call_args_list[-1].args[3]["body"])
+
+    def test_rejects_incomplete_api_pagination(self):
+        with patch(
+            "scripts.report_workflow_failure.api_request",
+            return_value={"total_count": 101, "jobs": [{"id": 1}]},
+        ):
+            with self.assertRaisesRegex(ReporterError, "returned 1 of 101"):
+                paginated_get("/jobs", TOKEN)
+
     def test_untrusted_job_and_branch_metadata_is_not_interpreted_as_markdown(self):
         job = failed_job(name="`[evil](https://example.invalid)`")
         malicious_event = event(branch="feature/<script>alert(1)</script>")
