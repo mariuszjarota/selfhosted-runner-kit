@@ -70,14 +70,24 @@ def test_guarddog_uses_package_risk_scores_not_raw_capability_matches():
                 "risks": [{"name": "risk.network"}],
             },
         },
+        {
+            "dependency": "high-risk-library",
+            "version": "4.0",
+            "result": {
+                "issues": 2,
+                "errors": {},
+                "risk_score": {"label": "high_risk", "score": 7.4},
+                "risks": [{"name": "risk.credential_theft"}],
+            },
+        },
     ]
     report = guarddog_report(json.dumps(packages), 0, "resolved dependencies", "3.2.0")
     assert report["status"] == "findings"
-    assert report["package_count"] == 3
-    assert report["raw_issue_count"] == 83
-    assert report["risk_count"] == 2
+    assert report["package_count"] == 4
+    assert report["raw_issue_count"] == 85
+    assert report["risk_count"] == 3
     assert report["low_risk_count"] == 1
-    assert report["finding_count"] == 1
+    assert report["finding_count"] == 2
 
 
 def test_guarddog_low_risk_is_non_blocking_but_reported():
