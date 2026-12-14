@@ -548,3 +548,15 @@ def test_guarddog_reviewed_exceptions_never_suppress_high_risk_scores():
     report = guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")
     assert report["status"] == "findings"
     assert report["reviewed_exception_count"] == 0
+
+
+
+def test_clamav_execution_failure_remains_red_without_scan_count(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    report = clamav_report("", 2, "source tree", "ClamAV 1.4", "freshclam failed")
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    badge = badge_document(report_path, "ClamAV", output)
+    assert badge["status"] == "failed"
+    assert badge["color"] == "red"
+    assert badge["message"].startswith("failed · ")
