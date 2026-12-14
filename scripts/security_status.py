@@ -74,36 +74,99 @@ def clamav_report(
 
 
 def guarddog_report(
-    sarif: str,
+    document_text: str,
     exit_code: int,
     scope: str,
     tool_version: str,
 ) -> dict[str, Any]:
+    """Classify GuardDog's package-level risk scores, not raw capability matches."""
     try:
-        document = json.loads(sarif)
-        runs = document["runs"]
-        if not isinstance(runs, list) or not runs:
-            raise ValueError("SARIF contains no runs.")
-        results = []
-        for run in runs:
-            run_results = run.get("results", [])
-            if not isinstance(run_results, list):
-                raise ValueError("SARIF results must be an array.")
-            if not isinstance(run, dict) or any(not isinstance(item, dict) for item in run_results):
-                raise ValueError("SARIF run and result entries must be objects.")
-            results.extend(run_results)
-        if exit_code not in (0, 1):
+        packages = json.loads(document_text)
+        if not isinstance(packages, list) or not packages:
+            raise ValueError("GuardDog returned no package results.")
+
+        suspicious_packages = 0
+        low_risk_packages = 0
+        risk_count = 0
+        package_count = 0
+        raw_issue_count = 0
+        for package in packages:
+            if not isinstance(package, dict):
+                raise ValueError("GuardDog package result must be an object.")
+            if not isinstance(package.get("dependency"), str) or not package["dependency"]:
+                raise ValueError("GuardDog package name is missing.")
+            if not isinstance(package.get("version"), str) or not package["version"]:
+                raise ValueError("GuardDog package version is missing.")
+            result = package.get("result")
+            if not isinstance(result, dict):
+                raise ValueError("GuardDog package result payload is missing.")
+
+            errors = result.get("errors", {})
+            if not isinstance(errors, dict):
+                raise ValueError("GuardDog scanner errors must be an object.")
+            if errors:
+                raise ValueError(f"GuardDog could not run all rules: {list(errors)[:5]}")
+
+            score_data = result.get("risk_score")
+            if not isinstance(score_data, dict):
+                raise ValueError("GuardDog package risk score is missing.")
+            label = score_data.get("label")
+            score = score_data.get("score")
+            risks = result.get("risks", [])
+            issues = result.get("issues")
+            if label not in ("no_risks_detected", "low", "suspicious", "high_risk"):
+                raise ValueError(f"Unknown GuardDog risk label: {label!r}.")
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
+                raise ValueError("GuardDog risk score must be between 0 and 10.")
+            if not isinstance(risks, list) or any(not isinstance(item, dict) for item in risks):
+                raise ValueError("GuardDog risk entries must be objects in an array.")
+            if isinstance(issues, bool) or not isinstance(issues, int) or issues < 0:
+                raise ValueError("GuardDog raw issue count is invalid.")
+
+            if label == "no_risks_detected" and (score != 0 or risks):
+                raise ValueError("GuardDog no-risk label conflicts with its risk details.")
+            if label == "low" and (score >= 5 or not risks):
+                raise ValueError("GuardDog low-risk label conflicts with its risk details.")
+            if label == "suspicious" and (not 5 <= score < 7 or not risks):
+                raise ValueError("GuardDog suspicious label conflicts with its risk details.")
+            if label == "high_risk" and (score < 7 or not risks):
+                raise ValueError("GuardDog high-risk label conflicts with its risk details.")
+
+            package_count += 1
+            raw_issue_count += issues
+            risk_count += len(risks)
+            if label in ("suspicious", "high_risk"):
+                suspicious_packages += 1
+            elif label == "low":
+                low_risk_packages += 1
+
+        if exit_code != 0:
             raise ValueError(f"GuardDog exited with code {exit_code}.")
-        if exit_code == 1 and not results:
-            raise ValueError("GuardDog reported failure without SARIF findings.")
     except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return _base_report("guarddog", scope, tool_version, "failed", None, None, str(exc))
-    findings = len(results)
-    return _base_report(
-        "guarddog", scope, tool_version,
-        "findings" if findings else "passed", findings, isoformat(utc_now()),
-    )
 
+    if suspicious_packages:
+        status = "findings"
+    elif low_risk_packages:
+        status = "low_risk"
+    else:
+        status = "passed"
+
+    report = _base_report(
+        "guarddog",
+        scope,
+        tool_version,
+        status,
+        suspicious_packages,
+        isoformat(utc_now()),
+    )
+    report.update(
+        package_count=package_count,
+        risk_count=risk_count,
+        low_risk_count=low_risk_packages,
+        raw_issue_count=raw_issue_count,
+    )
+    return report
 
 def pip_audit_report(
     document_text: str,
@@ -111,30 +174,39 @@ def pip_audit_report(
     scope: str,
     tool_version: str,
 ) -> dict[str, Any]:
+    """Count unique package/version/advisory tuples from pip-audit JSON."""
     try:
         document = json.loads(document_text)
         dependencies = document["dependencies"]
         if not isinstance(dependencies, list) or not dependencies:
             raise ValueError("pip-audit returned no dependency records.")
-        findings = 0
+        unique_findings: set[tuple[str, str, str]] = set()
         for dependency in dependencies:
             if not isinstance(dependency, dict):
                 raise ValueError("pip-audit dependency entries must be objects.")
+            name = dependency.get("name")
+            version = dependency.get("version")
+            if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
+                raise ValueError("pip-audit dependency identity is incomplete.")
             vulnerabilities = dependency.get("vulns", [])
             if not isinstance(vulnerabilities, list) or any(not isinstance(item, dict) for item in vulnerabilities):
                 raise ValueError("pip-audit vulnerability entries must be objects in an array.")
-            findings += len(vulnerabilities)
+            for vulnerability in vulnerabilities:
+                vulnerability_id = vulnerability.get("id")
+                if not isinstance(vulnerability_id, str) or not vulnerability_id:
+                    raise ValueError("pip-audit vulnerability identifier is missing.")
+                unique_findings.add((name.lower(), version, vulnerability_id))
         if exit_code not in (0, 1):
             raise ValueError(f"pip-audit exited with code {exit_code}.")
+        findings = len(unique_findings)
         if exit_code == 1 and findings == 0:
             raise ValueError("pip-audit failed without reporting vulnerability findings.")
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return _base_report("pip-audit", scope, tool_version, "failed", None, None, str(exc))
     return _base_report(
         "pip-audit", scope, tool_version,
         "findings" if findings else "passed", findings, isoformat(utc_now()),
     )
-
 
 def badge_document(
     report_path: Path,
