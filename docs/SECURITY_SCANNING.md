@@ -31,7 +31,8 @@ tool version, finding count and (for ClamAV) signature database version when ava
 
 - `passed`: the scanner completed without actionable findings. For GuardDog, this
   means no package-level risks were detected; capability-only matches do not count as
-  malware.
+  malware. GuardDog's 0–10 risk score classifies scores below 5 as low,
+  5–below 7 as suspicious, and 7 or higher as high risk.
 - `low_risk`: GuardDog found only low-risk package scores. The badge is yellow and the
   workflow remains non-blocking so ordinary library capabilities do not become malware
   accusations.
