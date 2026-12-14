@@ -228,7 +228,10 @@ def refresh_badge_document(
         label = badge.get("label") or label
         checked_at_text = badge.get("checked_at")
         status = badge.get("status", "unknown")
-        if status not in ("passed", "findings", "failed") or not checked_at_text:
+        if status == "unknown":
+            message = badge.get("message", "not checked")
+            color = "lightgrey"
+        elif status not in ("passed", "findings", "failed") or not checked_at_text:
             status, message, color = "unknown", "not checked", "lightgrey"
             checked_at_text = None
         else:
