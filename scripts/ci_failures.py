@@ -61,14 +61,16 @@ def count_failures(
         )
 
     failures = 0
+    received = 0
     page_count = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     for page in range(1, page_count + 1):
         payload = first if page == 1 else fetch_page(page, created_filter)
         if not isinstance(payload, dict) or not isinstance(payload.get("workflow_runs"), list):
             raise ValueError(f"GitHub Actions API returned malformed data on page {page}.")
         page_runs = payload["workflow_runs"]
-        if page == 1 and len(page_runs) > PAGE_SIZE:
-            raise ValueError("GitHub Actions API returned more than 100 runs on one page.")
+        if len(page_runs) > PAGE_SIZE:
+            raise ValueError(f"GitHub Actions API returned more than 100 runs on page {page}.")
+        received += len(page_runs)
         for run in page_runs:
             if not isinstance(run, dict):
                 raise ValueError(f"GitHub Actions API returned a malformed run on page {page}.")
@@ -83,6 +85,10 @@ def count_failures(
                 and cutoff <= created_at <= current
             ):
                 failures += 1
+    if received != total:
+        raise ValueError(
+            f"GitHub Actions API returned {received} of {total} reported workflow runs."
+        )
     return failures
 
 
