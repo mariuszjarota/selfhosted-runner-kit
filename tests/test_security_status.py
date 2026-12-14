@@ -191,7 +191,7 @@ def test_badge_is_unknown_when_report_is_missing_or_stale(tmp_path):
     }
     missing.write_text(json.dumps(report), encoding="utf-8")
     badge = badge_document(missing, "ClamAV", output)
-    assert badge["message"] == "stale"
+    assert badge["message"].startswith("stale · ")
     assert badge["color"] == "lightgrey"
 
 
@@ -302,7 +302,7 @@ def test_daily_refresh_expires_old_green_badges(tmp_path):
 
     refreshed = refresh_badge_document(badge_path, badge_path, "ClamAV")
     assert refreshed["status"] == "unknown"
-    assert refreshed["message"] == "stale"
+    assert refreshed["message"].startswith("stale · ")
     assert refreshed["color"] == "lightgrey"
 
 
@@ -360,7 +360,7 @@ def test_daily_refresh_preserves_already_unknown_stale_badges(tmp_path):
     }), encoding="utf-8")
     refreshed = refresh_badge_document(badge_path, badge_path, "ClamAV")
     assert refreshed["status"] == "unknown"
-    assert refreshed["message"] == "stale"
+    assert refreshed["message"].startswith("stale · ")
     assert refreshed["checked_at"] is not None
 
 
