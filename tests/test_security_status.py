@@ -353,7 +353,7 @@ def test_daily_refresh_preserves_already_unknown_stale_badges(tmp_path):
     badge_path.write_text(json.dumps({
         "schemaVersion": 1,
         "label": "ClamAV",
-        "message": "stale",
+        "message": f"stale · {old.strftime('%Y-%m-%d %H:%M UTC')}",
         "color": "lightgrey",
         "status": "unknown",
         "checked_at": old.isoformat().replace("+00:00", "Z"),
