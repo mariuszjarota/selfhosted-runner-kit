@@ -1,7 +1,7 @@
 # Automatic CI and security failure issues
 
 The `Automated failure issue` workflow reports completed failures from the repository's
-`CI` and `Security` workflows. Reporting is enabled by default; no repository variable
+`CI`, `Security` and `Release` workflows. Reporting is enabled by default; no repository variable
 or secret other than the automatically provided `GITHUB_TOKEN` is required.
 
 ## Coverage and maintenance
@@ -10,6 +10,7 @@ The `workflow_run` trigger uses an explicit workflow-name allowlist:
 
 - `CI` — Python tests/lint, shell checks, and Compose validation.
 - `Security` — Trivy, ClamAV, dependency malware analysis, and dependency vulnerability checks.
+- `Release` — tag-triggered verification and publication of the update artifact (see [UPDATES.md](UPDATES.md)).
 
 When adding, renaming, or replacing a CI/security workflow, update the `workflows` list
 in `.github/workflows/issue-on-failure.yml` in the same change. GitHub's `workflow_run`

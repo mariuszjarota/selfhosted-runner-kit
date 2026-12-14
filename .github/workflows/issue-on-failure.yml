@@ -3,7 +3,7 @@ name: Automated failure issue
 # Maintain this explicit allowlist when adding a CI or security workflow.
 on:
   workflow_run:
-    workflows: ["CI", "Security"]
+    workflows: ["CI", "Security", "Release"]
     types: [completed]
 
 permissions: {}

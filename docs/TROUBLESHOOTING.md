@@ -42,3 +42,10 @@ Do not make the Docker socket world-writable.
 Run sudo bash /opt/selfhosted-runner-kit/scripts/backup.sh. The archive contains .env and the SQLite database, including secrets and TOTP material. Store it off-host in encrypted storage. Restore only onto a trusted host with root-only permissions.
 
 Run sudo bash /opt/selfhosted-runner-kit/scripts/uninstall.sh to remove the panel and managed runner containers. Docker itself and swap are deliberately left installed.
+
+## Updates
+
+- **"Update helper is not installed"**: run `sudo python3 /opt/selfhosted-runner-kit/scripts/updater.py install-helper`.
+- **Update shows `rolled_back` or `failed`**: the reason is in the dashboard history; the full log is in `/var/lib/selfhosted-runner-kit/logs/`. The previous version is already running again after `rolled_back`.
+- **`rollback_failed`** or an unreachable panel after an update: run `sudo python3 /opt/selfhosted-runner-kit/scripts/updater.py rollback` (add `--restore-database` if it asks). See [UPDATES.md](UPDATES.md).
+- **"Check failed" / rate limit**: GitHub's unauthenticated API limit was hit or the network is down; the next periodic check retries.

@@ -1,0 +1,22 @@
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+# Runs as root on the host. It only acts on a request the updater re-validates itself:
+# the dashboard container never installs anything.
+[Unit]
+Description=Self-hosted Runner Kit updater
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/selfhosted-runner-kit/scripts/updater.py apply
+TimeoutStartSec=2400
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/opt/selfhosted-runner-kit /var/lib/selfhosted-runner-kit /run/lock /etc/systemd/system

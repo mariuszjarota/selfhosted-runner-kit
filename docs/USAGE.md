@@ -49,6 +49,8 @@ Use labels and architecture matching your runner image/host. Do not run untruste
 
 ## Manage and update
 
+The **Updates** card shows the installed and latest version and installs releases with backup and automatic rollback; see [UPDATES.md](UPDATES.md). The manual commands below remain valid for tracking the repository directly.
+
 The dashboard shows status, target and expiry. Use Logs, Extend 24h or Remove. Removal attempts to unregister the runner from GitHub using the encrypted PAT. If the PAT was revoked or lost its permissions, remove any stale registration manually in repository/organization Settings → Actions → Runners.
 
 ~~~bash

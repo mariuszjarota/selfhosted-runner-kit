@@ -1,9 +1,15 @@
 # Copyright (C) 2026 Mariusz Jarota
 # SPDX-License-Identifier: GPL-2.0
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from cryptography.fernet import Fernet
+
+UPDATE_POLICIES = ("manual", "notify", "automatic")
+RUNNER_IMAGE_PULL_POLICIES = ("if-missing", "always")
+UPDATE_INTERVAL_RANGE = (1, 720)
+REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 @dataclass(frozen=True)
@@ -18,6 +24,7 @@ class Settings:
     max_ttl_hours: int = int(os.getenv("MAX_TTL_HOURS", "720"))
     max_runners: int = int(os.getenv("MAX_RUNNERS", "1"))
     runner_image: str = os.getenv("RUNNER_IMAGE", "myoung34/github-runner:latest")
+    runner_image_pull_policy: str = os.getenv("RUNNER_IMAGE_PULL_POLICY", "if-missing").strip().lower()
     runner_memory_limit: str = os.getenv("RUNNER_MEMORY_LIMIT", "512m")
     runner_cpus: float = float(os.getenv("RUNNER_CPUS", "0.75"))
     runner_pids_limit: int = int(os.getenv("RUNNER_PIDS_LIMIT", "256"))
@@ -37,6 +44,9 @@ class Settings:
     issues_repository: str = os.getenv("GITHUB_ISSUES_REPOSITORY", "")
     issues_token: str = os.getenv("GITHUB_ISSUES_TOKEN", "")
     github_api_url: str = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    update_repository: str = os.getenv("UPDATE_REPOSITORY", "mariuszjarota/selfhosted-runner-kit").strip()
+    update_policy: str = os.getenv("UPDATE_POLICY", "manual").strip().lower()
+    update_check_interval_hours: int = int(os.getenv("UPDATE_CHECK_INTERVAL_HOURS", "24"))
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
 
@@ -54,4 +64,13 @@ def validate_settings() -> None:
         raise RuntimeError("TOKEN_ENCRYPTION_KEY must be a valid Fernet key.") from exc
     if settings.max_runners < 1 or settings.max_ttl_hours < 1:
         raise RuntimeError("MAX_RUNNERS and MAX_TTL_HOURS must be positive.")
+    if settings.update_policy not in UPDATE_POLICIES:
+        raise RuntimeError("UPDATE_POLICY must be one of: " + ", ".join(UPDATE_POLICIES) + ".")
+    low, high = UPDATE_INTERVAL_RANGE
+    if not low <= settings.update_check_interval_hours <= high:
+        raise RuntimeError(f"UPDATE_CHECK_INTERVAL_HOURS must be between {low} and {high}.")
+    if not REPOSITORY_PATTERN.fullmatch(settings.update_repository):
+        raise RuntimeError("UPDATE_REPOSITORY must use the OWNER/REPOSITORY format.")
+    if settings.runner_image_pull_policy not in RUNNER_IMAGE_PULL_POLICIES:
+        raise RuntimeError("RUNNER_IMAGE_PULL_POLICY must be one of: " + ", ".join(RUNNER_IMAGE_PULL_POLICIES) + ".")
     settings.data_dir.mkdir(parents=True, exist_ok=True)

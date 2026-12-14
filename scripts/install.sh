@@ -53,4 +53,5 @@ install -m 0644 systemd/selfhosted-runner-kit-prune.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now selfhosted-runner-kit-prune.timer
 docker compose up -d
+python3 "$DIR/scripts/updater.py" install-helper
 echo "Installed. Use an SSH tunnel to reach http://127.0.0.1:8080. Configure HTTPS before remote exposure."
