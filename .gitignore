@@ -12,3 +12,4 @@ data/
 .coverage
 htmlcov/
 .DS_Store
+security-reports/
