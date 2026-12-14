@@ -12,6 +12,26 @@ from pathlib import Path
 from typing import Any
 
 
+GUARDDOG_REVIEWED_ALLOWLIST: dict[tuple[str, str], dict[str, str]] = {
+    ("pygments", "2.21.0"): {
+        "threat-network-exfiltration": (
+            "The Tcl lexer contains the official Tcl documentation URL as static language metadata; "
+            "it does not perform a network request."
+        ),
+        "threat-runtime-obfuscation-unicode": (
+            "The APL lexer contains Unicode glyphs as APL language syntax; these are static token "
+            "definitions, not runtime obfuscation."
+        ),
+    },
+    ("ruff", "0.17.7"): {
+        "bundled_binary": (
+            "Ruff is a Rust-based linter distributed as an expected native executable in its "
+            "official wheel; this is its intended package format."
+        ),
+    },
+}
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -90,6 +110,7 @@ def guarddog_report(
         risk_count = 0
         package_count = 0
         raw_issue_count = 0
+        reviewed_exceptions: list[dict[str, Any]] = []
         for package in packages:
             if not isinstance(package, dict):
                 raise ValueError("GuardDog package result must be an object.")
@@ -136,7 +157,21 @@ def guarddog_report(
             raw_issue_count += issues
             risk_count += len(risks)
             if label in ("suspicious", "high_risk"):
-                suspicious_packages += 1
+                package_name = package["dependency"].lower()
+                reviewed_rules = GUARDDOG_REVIEWED_ALLOWLIST.get((package_name, package["version"]), {})
+                rule_ids = [risk.get("threat_rule") for risk in risks]
+                if rule_ids and all(rule_id in reviewed_rules for rule_id in rule_ids):
+                    low_risk_packages += 1
+                    reviewed_exceptions.append({
+                        "package": package["dependency"],
+                        "version": package["version"],
+                        "rules": [
+                            {"id": rule_id, "justification": reviewed_rules[rule_id]}
+                            for rule_id in sorted(set(rule_ids))
+                        ],
+                    })
+                else:
+                    suspicious_packages += 1
             elif label == "low":
                 low_risk_packages += 1
 
@@ -165,6 +200,9 @@ def guarddog_report(
         risk_count=risk_count,
         low_risk_count=low_risk_packages,
         raw_issue_count=raw_issue_count,
+        reviewed_exception_count=len(reviewed_exceptions),
+        reviewed_exception_risk_count=sum(len(item["rules"]) for item in reviewed_exceptions),
+        reviewed_exceptions=reviewed_exceptions,
     )
     return report
 
@@ -274,7 +312,16 @@ def badge_document(
                     )
                     color = "brightgreen"
                 elif status == "low_risk":
-                    message, color = f"{low_risk_count} low-risk package(s) · {timestamp}", "yellow"
+                    reviewed_count = report.get("reviewed_exception_count", 0)
+                    ordinary_low_risk_count = max(0, low_risk_count - reviewed_count)
+                    if reviewed_count:
+                        message = (
+                            f"{reviewed_count} reviewed exception(s), "
+                            f"{ordinary_low_risk_count} low-risk package(s) · {timestamp}"
+                        )
+                    else:
+                        message = f"{low_risk_count} low-risk package(s) · {timestamp}"
+                    color = "yellow"
                 elif status == "findings":
                     message = (
                         f"{count} suspicious package(s) · {timestamp}"
