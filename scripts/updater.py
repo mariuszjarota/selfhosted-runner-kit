@@ -880,7 +880,7 @@ class Updater:
                     outcome = self._rollback("manual rollback", restore_db="force" if restore_database else "never")
                 return self._finish(outcome, "manual rollback" if outcome == "rolled_back" else "manual rollback failed")
         except Busy as exc:
-            return self._finish("failed", str(exc))
+            return {"outcome": "failed", "reason": str(exc)}
 
     def recover_interrupted(self) -> dict | None:
         """Finish an update that died mid-way (crash, reboot): roll back unless nothing was changed."""
