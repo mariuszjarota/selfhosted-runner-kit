@@ -17,8 +17,9 @@ trigger matches workflow names, not arbitrary future workflows; this allowlist i
 intentional, reviewable coverage boundary. Operational publisher/watchdog workflows are
 not CI/security gates and are not included.
 
-Only upstream runs with conclusion `failure` are reported. Successful, cancelled,
-skipped, and neutral runs do not create issues. Pull-request runs targeting `main`,
+Upstream runs with conclusion `failure`, `timed_out`, `action_required`, or
+`startup_failure` are reported. Successful, cancelled, skipped, neutral, and stale
+runs do not create issues. Pull-request runs targeting `main`,
 including runs originating from forks, are eligible when their CI/security workflow
 completes with a failure.
 
