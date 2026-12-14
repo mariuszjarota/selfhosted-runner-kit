@@ -14,6 +14,7 @@ A lightweight single-host control panel for containerized GitHub Actions self-ho
 - Add a repository or organization runner using a GitHub PAT; registration tokens are generated just-in-time and are not stored.
 - Runner lifecycle and expiry (TTL), manual extension, removal and log viewing.
 - Background expiry scheduler and Docker health checks.
+- Update Manager: version detection, GitHub Releases checks, manual/notify/automatic policies, checksum-verified host-side updates with backup, health check and automatic rollback.
 - SMTP event notifications and optional deduplicated GitHub issue reporting.
 - SQLite state, resource limits, Docker health check, backup/uninstall helpers.
 - CI tests, ShellCheck, Trivy filesystem scanning, ClamAV antivirus scanning, GuardDog PyPI malware analysis and pip-audit dependency vulnerability checks.
@@ -69,10 +70,14 @@ The defaults below match both .env.example and the application's Settings defaul
 | RUNNER_MEMORY_LIMIT | Per-runner memory cap | 512m |
 | RUNNER_CPUS | Per-runner CPU limit | 0.75 |
 | RUNNER_PIDS_LIMIT | Per-runner process limit | 256 |
+| UPDATE_POLICY | `manual`, `notify` or `automatic` update policy | manual |
+| UPDATE_CHECK_INTERVAL_HOURS | Hours between periodic release checks | 24 |
+| UPDATE_REPOSITORY | GitHub repository whose releases are installed | mariuszjarota/selfhosted-runner-kit |
+| RUNNER_IMAGE_PULL_POLICY | `if-missing` or `always` pull of the runner image | if-missing |
 | SMTP_* | Optional SMTP delivery settings | disabled |
 | GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
 
-See the guides for [installation](docs/INSTALLATION.md), [usage and runner management](docs/USAGE.md), [security and two-factor authentication](docs/SECURITY_AND_2FA.md), [notifications and TTL behavior](docs/NOTIFICATIONS_AND_TTL.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), [troubleshooting](docs/TROUBLESHOOTING.md), [security scanning and public scan status](docs/SECURITY_SCANNING.md), and [automatic CI/security failure issues](docs/AUTOMATED_FAILURE_ISSUES.md).
+See the guides for [installation](docs/INSTALLATION.md), [usage and runner management](docs/USAGE.md), [security and two-factor authentication](docs/SECURITY_AND_2FA.md), [notifications and TTL behavior](docs/NOTIFICATIONS_AND_TTL.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), [updates, rollback and releases](docs/UPDATES.md), [troubleshooting](docs/TROUBLESHOOTING.md), [security scanning and public scan status](docs/SECURITY_SCANNING.md), and [automatic CI/security failure issues](docs/AUTOMATED_FAILURE_ISSUES.md).
 
 ## Architecture and limitations
 

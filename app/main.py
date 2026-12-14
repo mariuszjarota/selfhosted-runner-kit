@@ -14,17 +14,25 @@ from app.store import Store
 from app.manager import RunnerManager
 from app.github_api import parse_target, parse_org
 from app.notifications import send_email
+from app.updates import UpdateError, UpdateManager
+from app.version import installed_version
 
 logging.basicConfig(level=settings.log_level)
 store = Store(settings.data_dir / "runner-kit.sqlite3")
+installed = installed_version()
 manager = None
+updates = None
 
 
 @asynccontextmanager
 async def lifespan(app):
-    global manager
+    global manager, updates
     validate_settings()
     manager = RunnerManager(store)
+    updates = UpdateManager(store, repository=settings.update_repository, api_url=settings.github_api_url,
+                            installed=installed, updates_dir=settings.data_dir / "updates",
+                            default_policy=settings.update_policy,
+                            default_interval=settings.update_check_interval_hours)
     task = asyncio.create_task(scheduler())
     yield
     task.cancel()
@@ -54,6 +62,12 @@ async def scheduler():
             manager.tick()
         except Exception:
             logging.exception("Scheduler iteration failed")
+        try:
+            # Release checks do network I/O; keep them off the event loop. A failure here must
+            # never affect runner management or the health endpoint.
+            await asyncio.to_thread(updates.tick)
+        except Exception:
+            logging.exception("Update manager iteration failed")
         await asyncio.sleep(max(15, settings.scheduler_interval))
 
 
@@ -98,7 +112,7 @@ def status(request: Request):
     info = manager.client.info()
     return {"runners": store.list_runners(), "host": {"memory_total": info.get("MemTotal"),
             "containers": info.get("Containers"), "docker_version": info.get("ServerVersion")},
-            "totp_enabled": bool(store.setting("totp_secret"))}
+            "totp_enabled": bool(store.setting("totp_secret")), "version": str(installed)}
 
 
 @app.post("/api/runners")
@@ -182,6 +196,45 @@ def test_email(request: Request):
         return {"sent": True}
     except Exception as exc:
         return error(exc)
+
+
+@app.get("/api/updates")
+def updates_status(request: Request):
+    authenticated(request)
+    return updates.status()
+
+
+@app.post("/api/updates/check")
+def updates_check(request: Request):
+    authenticated(request)
+    return updates.check(source="manual")
+
+
+@app.post("/api/updates/settings")
+def updates_settings(request: Request, policy: str = Form(...), interval_hours: int = Form(...),
+                     confirm_automatic: bool = Form(False)):
+    authenticated(request)
+    try:
+        updates.configure(policy, interval_hours, confirm_automatic)
+        return updates.status()
+    except UpdateError as exc:
+        return error(exc, exc.status)
+
+
+@app.post("/api/updates/apply")
+def updates_apply(request: Request, version: str = Form(...)):
+    authenticated(request)
+    try:
+        updates.request_update(version)
+        return JSONResponse(updates.status(), status_code=202)
+    except UpdateError as exc:
+        return error(exc, exc.status)
+
+
+@app.delete("/api/updates/request")
+def updates_cancel(request: Request):
+    authenticated(request)
+    return {"cancelled": updates.cancel_request()}
 
 
 @app.get("/api/health")

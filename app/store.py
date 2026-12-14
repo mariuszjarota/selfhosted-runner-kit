@@ -5,6 +5,10 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.migrations import migrate
+
+UPDATE_EVENT_LIMIT = 200
+
 
 class Store:
     def __init__(self, path: Path):
@@ -20,22 +24,13 @@ class Store:
         return db
 
     def init(self):
-        with self.connect() as db:
-            db.executescript("""
-            CREATE TABLE IF NOT EXISTS runners (
-              id TEXT PRIMARY KEY, name TEXT NOT NULL, scope TEXT NOT NULL,
-              target_url TEXT NOT NULL, github_runner_id INTEGER,
-              container_id TEXT NOT NULL, status TEXT NOT NULL,
-              created_at TEXT NOT NULL, expires_at TEXT, warned_at TEXT,
-              last_error TEXT, health_failures INTEGER NOT NULL DEFAULT 0,
-              github_token_enc TEXT
-            );
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS issue_dedupe (fingerprint TEXT PRIMARY KEY, created_at TEXT NOT NULL);
-            """)
-            columns = {row["name"] for row in db.execute("PRAGMA table_info(runners)")}
-            if "github_token_enc" not in columns:
-                db.execute("ALTER TABLE runners ADD COLUMN github_token_enc TEXT")
+        # Autocommit connection: migrations manage their own explicit transactions.
+        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            migrate(db)
+        finally:
+            db.close()
 
     def add_runner(self, item):
         with self.connect() as db:
@@ -73,6 +68,20 @@ class Store:
         with self.connect() as db:
             db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                        (key, json.dumps(value)))
+
+    def add_update_event(self, kind, outcome, installed=None, latest=None, detail=None):
+        with self.connect() as db:
+            db.execute("INSERT INTO update_events(at,kind,outcome,installed,latest,detail) VALUES(?,?,?,?,?,?)",
+                       (datetime.now(timezone.utc).isoformat(), kind, outcome, installed, latest,
+                        None if detail is None else str(detail)[:500]))
+            db.execute("DELETE FROM update_events WHERE id <= "
+                       "(SELECT MAX(id) FROM update_events) - ?", (UPDATE_EVENT_LIMIT,))
+
+    def recent_update_events(self, limit=20):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT at,kind,outcome,installed,latest,detail FROM update_events ORDER BY id DESC LIMIT ?",
+                (int(limit),))]
 
     def issue_seen(self, fingerprint, hours=24):
         with self.connect() as db:

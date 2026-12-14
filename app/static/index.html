@@ -16,6 +16,13 @@
 <label>TTL (hours; 0 = no expiry)<input name="ttl_hours" type="number" min="0" max="720" value="24"></label>
 <label>Labels<input name="labels" value="sk-runner"></label><button>Create runner</button></form>
 <p class="hint">The PAT is used only to request a short-lived registration token and is not stored.</p><p id="runner-error" class="error"></p></section>
+<section class="card" id="updates"><div class="section-title"><h2>Updates</h2><button id="check-updates" class="secondary">Check for updates</button></div>
+<p id="update-versions">Loading update status…</p><p id="update-message" class="hint"></p>
+<div id="update-release" hidden><a id="update-link" target="_blank" rel="noopener noreferrer" hidden>Release notes on GitHub</a><pre id="update-notes"></pre></div>
+<div class="actions"><button id="apply-update" hidden>Update now</button><button id="cancel-update" class="secondary" hidden>Cancel pending request</button></div>
+<form id="update-settings" class="grid"><label>Update policy<select name="policy"><option value="manual">Manual: check and update only when I ask</option><option value="notify">Notify: check periodically and email, update when I ask</option><option value="automatic">Automatic: install new stable releases</option></select></label>
+<label>Check interval (hours)<input name="interval_hours" type="number" min="1" max="720" value="24"></label><button class="secondary">Save update settings</button></form>
+<h3>Update history</h3><div id="update-history"></div><p id="update-error" class="error"></p></section>
 <section class="card"><h2>Security</h2><p id="twofa-state">TOTP status: loading</p><div class="actions"><button id="setup-2fa">Set up TOTP</button><button id="disable-2fa" class="secondary">Disable TOTP</button></div><pre id="twofa-output" hidden></pre><form id="twofa-confirm" hidden><label>Authenticator code<input name="code" required maxlength="6"></label><button>Confirm 2FA</button></form></section>
 <section class="card"><h2>Notifications</h2><p>SMTP is configured in the server-side .env file.</p><button id="test-email" class="secondary">Send test email</button><p id="email-result"></p></section></section></main>
 <script src="/static/app.js"></script></body></html>

@@ -1,0 +1,13 @@
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+# Starts the host updater when the dashboard drops an update request.
+[Unit]
+Description=Self-hosted Runner Kit update request watcher
+
+[Path]
+PathExists=/opt/selfhosted-runner-kit/data/updates/request.json
+Unit=selfhosted-runner-kit-update.service
+MakeDirectory=no
+
+[Install]
+WantedBy=multi-user.target

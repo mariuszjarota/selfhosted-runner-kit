@@ -38,10 +38,7 @@ class RunnerManager:
             env["REPO_URL"] = target_url
         else:
             env["ORG_NAME"] = target
-        try:
-            self.client.images.get(settings.runner_image)
-        except ImageNotFound:
-            self.client.images.pull(settings.runner_image)
+        self.ensure_runner_image()
         try:
             container = self.client.containers.run(
                 settings.runner_image, name=container_name, detach=True, environment=env,
@@ -67,6 +64,31 @@ class RunnerManager:
         except Exception:
             log.exception("Runner created but SMTP notification failed")
         return runner_id
+
+    def ensure_runner_image(self):
+        """Make the runner image available for a *new* runner container.
+
+        Only newly created runners are affected: existing runner containers keep running the
+        image they were started from, so a refresh can never interrupt a job. With the default
+        "if-missing" policy an image is pulled only when absent; with "always" it is refreshed
+        before each new runner, falling back to the local copy when the registry is unreachable.
+        """
+        image = settings.runner_image
+        if settings.runner_image_pull_policy == "always":
+            try:
+                self.client.images.pull(image)
+                return
+            except DockerException as exc:
+                try:
+                    self.client.images.get(image)
+                except ImageNotFound:
+                    raise RuntimeError(f"Could not pull runner image {image}: {exc}") from exc
+                log.warning("Could not refresh runner image %s (%s); using the existing local image.", image, exc)
+                return
+        try:
+            self.client.images.get(image)
+        except ImageNotFound:
+            self.client.images.pull(image)
 
     def remove(self, runner_id, pat=None):
         item = self.store.get_runner(runner_id)

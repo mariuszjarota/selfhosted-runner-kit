@@ -50,3 +50,7 @@ The installer enables a weekly systemd timer that runs Docker system prune for r
 ~~~bash
 sudo systemctl disable --now selfhosted-runner-kit-prune.timer
 ~~~
+
+## Updates
+
+The installer also enables the host update helper (`selfhosted-runner-kit-update.path`). Updates are manual by default; see [UPDATES.md](UPDATES.md) for policies, the manual procedure and rollback.
