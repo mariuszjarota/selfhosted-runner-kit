@@ -21,13 +21,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Preserve the current status refresh helper
+        run: cp scripts/security_status.py "$RUNNER_TEMP/security_status.py"
       - name: Fetch the published security status branch
         run: |
           git fetch origin security-status
           git checkout -B security-status FETCH_HEAD
       - name: Mark expired scanner results as unknown
         run: |
-          python scripts/security_status.py refresh \
+          python "$RUNNER_TEMP/security_status.py" refresh \
             --input clamav.json --output clamav.json --label ClamAV --max-age-hours 192
           python scripts/security_status.py refresh \
             --input dependency-malware.json --output dependency-malware.json \
