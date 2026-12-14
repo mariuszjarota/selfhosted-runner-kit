@@ -17,8 +17,9 @@ workflow result, including whether status publication succeeded.
 
 Scanner jobs do not retain checkout credentials. The dependency job uses a GitHub-hosted ephemeral runner. Packages are installed only
 inside a dedicated temporary virtual environment on that disposable runner to resolve the full dependency graph. GuardDog
-then inspects the resolved package versions from a generated requirements file. Scanner
-tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.10.1); ClamAV
+then inspects the resolved package versions from a generated requirements file and
+uses GuardDog's package-level risk scores. Capability-only matches are not treated as
+malware findings; they must correlate into a risk. Scanner tools are invoked at explicit versions (GuardDog 3.2.0 and pip-audit 2.10.1); ClamAV
 comes from the Ubuntu runner package repositories. The ClamAV report stores its engine
 version and the signature database version separately when the version output exposes it.
 
@@ -28,15 +29,24 @@ Each scanner writes a normalized JSON report with schema version, scanner name, 
 UTC check timestamp, UTC completion timestamp (only when the scan completed), scope,
 tool version, finding count and (for ClamAV) signature database version when available.
 
-- `passed`: the scanner completed and reported zero findings.
-- `findings`: the scanner completed and reported one or more findings. The workflow
-  fails so findings cannot be mistaken for a successful security gate.
+- `passed`: the scanner completed without actionable findings. For GuardDog, this
+  means no package-level risks were detected; capability-only matches do not count as
+  malware.
+- `low_risk`: GuardDog found only low-risk package scores. The badge is yellow and the
+  workflow remains non-blocking so ordinary library capabilities do not become malware
+  accusations.
+- `findings`: GuardDog found suspicious/high-risk packages, or pip-audit found known
+  vulnerabilities. The workflow fails so actionable findings cannot be mistaken for a
+  successful security gate.
 - `failed`: scanner execution, dependency resolution, signature update, or report
   validation failed. A failed attempt has a check timestamp but no completion timestamp
   when the scan itself did not complete.
 - `unknown`: a report is missing, invalid, has an invalid/future timestamp, or is older
   than 192 hours. Unknown is never rendered as green.
 
+The GuardDog normalized report records scanned package count, risk count, low-risk package
+count, and suspicious/high-risk package count. The pip-audit finding count deduplicates
+package/version/advisory tuples so repeated resolver entries do not inflate the total.
 The workflow uploads normalized reports and available scanner output as artifacts for
 30 days. It does not publish the resolved dependency list. A failed or missing artifact
 is represented as unknown/failed rather than a clean result.
