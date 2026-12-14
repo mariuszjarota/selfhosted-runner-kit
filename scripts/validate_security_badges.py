@@ -193,7 +193,9 @@ def validate_rendered_badges(markdown: str, token: str | None) -> None:
             raise ValueError(f"{label}: Shields rejected the rendered badge URL.")
         proxy_payload, proxy_type = request_bytes(rendered_url, None)
         if "image/svg+xml" not in proxy_type or "<svg" not in proxy_payload.decode("utf-8", errors="replace").lower():
-            raise ValueError(f"{label}: GitHub Camo did not return the rendered SVG badge (Content-Type: {proxy_type})."
+            raise ValueError(
+                f"{label}: GitHub Camo did not return the rendered SVG badge (Content-Type: {proxy_type})."
+            )
         print(f"OK: {label}: {document['status']} ({document['checked_at'] or 'timestamp unavailable'})")
 
 
