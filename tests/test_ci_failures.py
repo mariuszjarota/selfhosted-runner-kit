@@ -67,6 +67,16 @@ class CIFailureCountTests(unittest.TestCase):
         self.assertEqual(count_failures(fetch_page, NOW), PAGE_SIZE)
         self.assertEqual(calls, [1, 2])
 
+    def test_rejects_incomplete_pagination_instead_of_underreporting(self):
+        def fetch_page(page, _created):
+            return {
+                "total_count": 101,
+                "workflow_runs": [run()] if page == 1 else [],
+            }
+
+        with self.assertRaisesRegex(ValueError, "returned 1 of 101"):
+            count_failures(fetch_page, NOW)
+
     def test_refuses_to_publish_a_truncated_result_over_api_limit(self):
         def fetch_page(_page, _created):
             return {"total_count": 1001, "workflow_runs": []}
