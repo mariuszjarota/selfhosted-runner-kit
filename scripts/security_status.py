@@ -158,7 +158,11 @@ def guarddog_report(
             risk_count += len(risks)
             if label in ("suspicious", "high_risk"):
                 package_name = package["dependency"].lower()
-                reviewed_rules = GUARDDOG_REVIEWED_ALLOWLIST.get((package_name, package["version"]), {})
+                reviewed_rules = (
+                    GUARDDOG_REVIEWED_ALLOWLIST.get((package_name, package["version"]), {})
+                    if tool_version == "GuardDog 3.2.0" and label == "suspicious"
+                    else {}
+                )
                 rule_ids = [risk.get("threat_rule") for risk in risks]
                 if rule_ids and all(rule_id in reviewed_rules for rule_id in rule_ids):
                     low_risk_packages += 1
