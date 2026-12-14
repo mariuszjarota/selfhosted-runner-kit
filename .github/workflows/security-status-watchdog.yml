@@ -1,0 +1,48 @@
+name: Security status freshness
+on:
+  schedule:
+    - cron: "15 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-status-publish
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch the published security status branch
+        run: |
+          git fetch origin security-status
+          git checkout -B security-status FETCH_HEAD
+      - name: Mark expired scanner results as unknown
+        run: |
+          python scripts/security_status.py refresh \
+            --input clamav.json --output clamav.json --label ClamAV --max-age-hours 192
+          python scripts/security_status.py refresh \
+            --input dependency-malware.json --output dependency-malware.json \
+            --label "Dependency malware" --max-age-hours 192
+          python scripts/security_status.py refresh \
+            --input dependency-vulnerabilities.json --output dependency-vulnerabilities.json \
+            --label "Dependency vulnerabilities" --max-age-hours 192
+      - name: Publish freshness changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add clamav.json dependency-malware.json dependency-vulnerabilities.json
+          if git diff --cached --quiet; then
+            echo "All published scanner results are still within the freshness window."
+            exit 0
+          fi
+          git commit -m "Expire stale security scan status"
+          git push origin security-status
