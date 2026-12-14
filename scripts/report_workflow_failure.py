@@ -156,18 +156,19 @@ def render_run_details(
     job_id = job.get("id")
     url = run_url(server_url, repository, run_id)
     job_url = f"{url}/job/{job_id}" if isinstance(job_id, int) else url
+    raw_steps = job.get("steps")
     failed_steps = [
         safe_text(step.get("name"))
-        for step in job.get("steps", [])
+        for step in raw_steps
         if isinstance(step, dict) and step.get("conclusion") in FAILED_CONCLUSIONS
-    ]
+    ] if isinstance(raw_steps, list) else []
     steps = ", ".join(code(step) for step in failed_steps) if failed_steps else "Not available"
     return "\n".join(
         [
             f"### {code(workflow)} / {code(job_name)}",
             "",
             f"- **Workflow run:** [#{run_id}]({url}) (attempt {attempt})",
-            f"- **Failed job:** [{html.escape(job_name)}]({job_url})",
+            f"- **Failed job:** [{code(job_name)}]({job_url})",
             f"- **Branch:** {code(branch)}",
             f"- **Event:** {code(run.get('event'))}",
             f"- **Commit:** {code(run.get('head_sha'))}",
