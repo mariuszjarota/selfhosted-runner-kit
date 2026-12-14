@@ -862,22 +862,25 @@ class Updater:
         self._compose("build", SERVICE, timeout=1800, what="Rebuilding the previous image")
 
     def rollback(self, name: str | None = None, restore_database=False) -> dict:
+        """Restore a backup while holding the same operation lock as updates and recovery."""
         self._dirs()
         self._load_env()
-        backups = self._backups()
-        chosen = next((b for b in backups if b.name == name), None) if name else (backups[-1] if backups else None)
-        if chosen is None:
-            raise UpdateFailure("No matching backup exists." if name else "There is no backup to roll back to.")
-        target = json.loads((chosen / "manifest.json").read_text())["version"]
-        self._begin(target, "rollback", None)
         try:
-            with exclusive_lock(self.cfg.prune_lock, self.cfg.lock_wait, self.sleep, self.monotonic):
-                self.ctx["backup"] = str(chosen)
-                self.ctx["prev_image_id"] = None
-                outcome = self._rollback("manual rollback", restore_db="force" if restore_database else "never")
+            with exclusive_lock(self.cfg.state / "update.lock", 0, self.sleep, self.monotonic):
+                self.recover_interrupted()
+                backups = self._backups()
+                chosen = next((b for b in backups if b.name == name), None) if name else (backups[-1] if backups else None)
+                if chosen is None:
+                    raise UpdateFailure("No matching backup exists." if name else "There is no backup to roll back to.")
+                target = json.loads((chosen / "manifest.json").read_text())["version"]
+                self._begin(target, "rollback", None)
+                with exclusive_lock(self.cfg.prune_lock, self.cfg.lock_wait, self.sleep, self.monotonic):
+                    self.ctx["backup"] = str(chosen)
+                    self.ctx["prev_image_id"] = None
+                    outcome = self._rollback("manual rollback", restore_db="force" if restore_database else "never")
+                return self._finish(outcome, "manual rollback" if outcome == "rolled_back" else "manual rollback failed")
         except Busy as exc:
             return self._finish("failed", str(exc))
-        return self._finish(outcome, "manual rollback" if outcome == "rolled_back" else "manual rollback failed")
 
     def recover_interrupted(self) -> dict | None:
         """Finish an update that died mid-way (crash, reboot): roll back unless nothing was changed."""
