@@ -186,7 +186,7 @@ def report_run(event: dict[str, Any], repository: str, token: str, server_url: s
     run = event.get("workflow_run")
     if not isinstance(run, dict):
         raise ReporterError("The workflow_run event payload is missing workflow_run metadata")
-    if run.get("conclusion") != "failure":
+    if run.get("conclusion") not in FAILED_CONCLUSIONS:
         print(f"Ignoring workflow run with conclusion {safe_text(run.get('conclusion'))}.")
         return 0
     run_id = run.get("id")
