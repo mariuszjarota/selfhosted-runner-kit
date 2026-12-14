@@ -17,6 +17,7 @@ A lightweight single-host control panel for containerized GitHub Actions self-ho
 - SMTP event notifications and optional deduplicated GitHub issue reporting.
 - SQLite state, resource limits, Docker health check, backup/uninstall helpers.
 - CI tests, ShellCheck, Trivy filesystem scanning, ClamAV antivirus scanning, GuardDog PyPI malware analysis and pip-audit dependency vulnerability checks.
+- Automatic GitHub issue creation/update for failed CI and security jobs, with run metadata and deduplication.
 
 ## Quick start
 
@@ -71,7 +72,7 @@ The defaults below match both .env.example and the application's Settings defaul
 | SMTP_* | Optional SMTP delivery settings | disabled |
 | GITHUB_ISSUES_ENABLED | Optional issue reporting | false |
 
-See the guides for [installation](docs/INSTALLATION.md), [usage and runner management](docs/USAGE.md), [security and two-factor authentication](docs/SECURITY_AND_2FA.md), [notifications and TTL behavior](docs/NOTIFICATIONS_AND_TTL.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), [troubleshooting](docs/TROUBLESHOOTING.md), and [security scanning and public scan status](docs/SECURITY_SCANNING.md).
+See the guides for [installation](docs/INSTALLATION.md), [usage and runner management](docs/USAGE.md), [security and two-factor authentication](docs/SECURITY_AND_2FA.md), [notifications and TTL behavior](docs/NOTIFICATIONS_AND_TTL.md), [remote access with Cloudflare Tunnel](docs/REMOTE_ACCESS.md), [troubleshooting](docs/TROUBLESHOOTING.md), [security scanning and public scan status](docs/SECURITY_SCANNING.md), and [automatic CI/security failure issues](docs/AUTOMATED_FAILURE_ISSUES.md).
 
 ## Architecture and limitations
 
