@@ -50,8 +50,11 @@ three Shields endpoint JSON documents to the dedicated `security-status` branch:
 - `dependency-malware.json`
 - `dependency-vulnerabilities.json`
 
-The README consumes these documents through Shields endpoint badges. The message on
-each badge includes the last attempt timestamp in UTC. The branch is updated only by
+The README consumes these documents through Shields endpoint badges. Each badge document
+retains the last attempt timestamp in UTC. A separate daily freshness watchdog changes
+any result older than 192 hours to grey/unknown, even when the weekly scanner workflow
+has not produced a new report. The publisher and watchdog share a concurrency group so
+they cannot overwrite each other's updates. The branch is updated only by
 the default-branch workflow; pull-request runs do not publish public status. Status
 documents are generated from the current run's reports and are never hand-edited.
 
