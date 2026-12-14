@@ -156,7 +156,7 @@ def write_document(path: Path, document: dict[str, Any]) -> None:
         ) as temporary:
             temporary_name = temporary.name
             json.dump(document, temporary, ensure_ascii=False, indent=2)
-            temporary.write("\\n")
+            temporary.write("\n")
         os.replace(temporary_name, path)
     finally:
         if temporary_name and os.path.exists(temporary_name):
