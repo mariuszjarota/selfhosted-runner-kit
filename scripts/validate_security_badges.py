@@ -70,7 +70,7 @@ def validate_badge_url(label: str, badge_url: str) -> str:
     if endpoint != EXPECTED[label]:
         raise ValueError(
             f"{label}: endpoint URL mismatch after one decode; expected {EXPECTED[label]!r}, "
-            f"got {endpoint!r}."
+            f"got {endpoint!r} from badge URL {badge_url!r}."
         )
     return endpoint
 
