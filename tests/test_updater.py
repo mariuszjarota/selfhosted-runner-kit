@@ -600,6 +600,44 @@ def test_manual_rollback_refuses_to_race_with_an_active_update(env):
     assert env.docker.commands("up") == []
 
 
+def test_manual_rollback_lock_contention_does_not_reuse_previous_attempt(env):
+    # A previous completed operation leaves self.ctx populated. A rejected rollback
+    # must not finalize or mutate that stale attempt, append history, or notify.
+    completed = env.up.update("1.1.0")
+    previous_attempt = completed.copy()
+    previous_history = history(env)
+    previous_notifications = list(env.mails)
+    previous_up_commands = list(env.docker.commands("up"))
+
+    with updater.exclusive_lock(env.state / "update.lock", 0):
+        record = env.up.rollback()
+
+    assert record == {"outcome": "failed", "reason": "Another operation holds update.lock."}
+    assert env.up.ctx["attempt"] == previous_attempt
+    assert history(env) == previous_history
+    assert env.mails == previous_notifications
+    assert env.docker.commands("up") == previous_up_commands
+
+
+def test_manual_rollback_prune_lock_contention_does_not_start_orphaned_attempt(env):
+    # The update lock is available, but a concurrent prune/update owns prune.lock.
+    # Rollback must acquire both locks before writing a new journal.
+    completed = env.up.update("1.1.0")
+    previous_attempt = completed.copy()
+    previous_history = history(env)
+    previous_notifications = list(env.mails)
+    previous_journal = json.loads((env.state / "journal.json").read_text())
+
+    with updater.exclusive_lock(env.cfg.prune_lock, 0):
+        record = env.up.rollback()
+
+    assert record == {"outcome": "failed", "reason": "Another operation holds " + env.cfg.prune_lock.name + "."}
+    assert env.up.ctx["attempt"] == previous_attempt
+    assert history(env) == previous_history
+    assert env.mails == previous_notifications
+    assert json.loads((env.state / "journal.json").read_text()) == previous_journal
+
+
 def test_manual_rollback_without_db_restore(env):
     env.up.update("1.1.0")
     with sqlite3.connect(env.cfg.db) as db:

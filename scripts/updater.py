@@ -873,8 +873,10 @@ class Updater:
                 if chosen is None:
                     raise UpdateFailure("No matching backup exists." if name else "There is no backup to roll back to.")
                 target = json.loads((chosen / "manifest.json").read_text())["version"]
-                self._begin(target, "rollback", None)
+                # Acquire every lock before creating an operation journal. A timeout
+                # must not leave a started rollback that never reached its work phase.
                 with exclusive_lock(self.cfg.prune_lock, self.cfg.lock_wait, self.sleep, self.monotonic):
+                    self._begin(target, "rollback", None)
                     self.ctx["backup"] = str(chosen)
                     self.ctx["prev_image_id"] = None
                     outcome = self._rollback("manual rollback", restore_db="force" if restore_database else "never")
