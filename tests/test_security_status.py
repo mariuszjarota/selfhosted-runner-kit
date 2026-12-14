@@ -429,7 +429,7 @@ def test_guarddog_allows_only_exact_reviewed_package_versions_and_rules():
             },
         },
     ]
-    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")
     assert report["status"] == "low_risk"
     assert report["finding_count"] == 0
     assert report["low_risk_count"] == 2
@@ -485,7 +485,7 @@ def test_guarddog_badge_exposes_reviewed_exceptions(tmp_path):
         },
     ]
     report_path.write_text(
-        json.dumps(guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")),
+        json.dumps(guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")),
         encoding="utf-8",
     )
     badge = badge_document(report_path, "Dependency malware", output)
@@ -506,7 +506,7 @@ def test_guarddog_does_not_allowlist_unreviewed_high_risk_yaml_loader():
             "risks": [{"threat_rule": "threat-runtime-dynamic-loader"}],
         },
     }]
-    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")
     assert report["status"] == "findings"
     assert report["finding_count"] == 1
     assert report["reviewed_exception_count"] == 0
@@ -527,6 +527,6 @@ def test_guarddog_reviewed_exceptions_never_suppress_high_risk_scores():
             ],
         },
     }]
-    report = guarddog_report(json.dumps(packages), 0, "dependencies", "3.2.0")
+    report = guarddog_report(json.dumps(packages), 0, "dependencies", "GuardDog 3.2.0")
     assert report["status"] == "findings"
     assert report["reviewed_exception_count"] == 0
