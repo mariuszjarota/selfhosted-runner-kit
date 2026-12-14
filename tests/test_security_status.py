@@ -124,12 +124,32 @@ def test_guarddog_missing_or_invalid_report_is_failed():
 def test_pip_audit_clean_and_vulnerable_results():
     clean = json.dumps({"dependencies": [{"name": "example", "version": "1.0", "vulns": []}]})
     vulnerable = json.dumps({
-        "dependencies": [{"name": "example", "version": "1.0", "vulns": [{"id": "GHSA-test"}]}]
+        "dependencies": [
+            {"name": "example", "version": "1.0", "vulns": [{"id": "GHSA-test"}]},
+            {"name": "Example", "version": "1.0", "vulns": [{"id": "GHSA-test"}]},
+        ]
     })
     assert pip_audit_report(clean, 0, "runtime and development", "2.10.1")["status"] == "passed"
     report = pip_audit_report(vulnerable, 1, "runtime and development", "2.10.1")
     assert report["status"] == "findings"
     assert report["finding_count"] == 1
+
+
+def test_pip_audit_deduplicates_repeated_advisory_records():
+    document = json.dumps({
+        "dependencies": [{
+            "name": "requests",
+            "version": "2.32.3",
+            "vulns": [
+                {"id": "PYSEC-2026-1872"},
+                {"id": "PYSEC-2026-1872"},
+                {"id": "PYSEC-2026-2275"},
+            ],
+        }]
+    })
+    report = pip_audit_report(document, 1, "dependencies", "2.10.1")
+    assert report["status"] == "findings"
+    assert report["finding_count"] == 2
 
 
 def test_pip_audit_invalid_or_inconsistent_result_is_failed():
@@ -332,3 +352,41 @@ def test_daily_refresh_preserves_already_unknown_stale_badges(tmp_path):
     assert refreshed["status"] == "unknown"
     assert refreshed["message"] == "stale"
     assert refreshed["checked_at"] is not None
+
+
+
+def test_guarddog_low_risk_badge_is_yellow_and_non_blocking(tmp_path):
+    report_path = tmp_path / "report.json"
+    output = tmp_path / "badge.json"
+    report = guarddog_report(json.dumps([{
+        "dependency": "ordinary-library",
+        "version": "1.0",
+        "result": {
+            "issues": 1,
+            "errors": {},
+            "risk_score": {"label": "low", "score": 4.2},
+            "risks": [{"name": "risk.runtime"}],
+        },
+    }]), 0, "dependencies", "3.2.0")
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    badge = badge_document(report_path, "Dependency malware", output)
+    assert badge["status"] == "low_risk"
+    assert badge["color"] == "yellow"
+    assert "1 low-risk package(s)" in badge["message"]
+
+
+
+def test_daily_refresh_preserves_recent_low_risk_badges(tmp_path):
+    badge_path = tmp_path / "status.json"
+    recent = datetime.now(timezone.utc).isoformat()
+    badge_path.write_text(json.dumps({
+        "schemaVersion": 1,
+        "label": "Dependency malware",
+        "message": "1 low-risk package(s) · recent",
+        "color": "yellow",
+        "status": "low_risk",
+        "checked_at": recent,
+    }), encoding="utf-8")
+    refreshed = refresh_badge_document(badge_path, badge_path, "Dependency malware")
+    assert refreshed["status"] == "low_risk"
+    assert refreshed["color"] == "yellow"
