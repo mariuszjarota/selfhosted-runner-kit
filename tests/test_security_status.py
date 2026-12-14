@@ -7,6 +7,7 @@ from scripts.security_status import (
     badge_document,
     clamav_report,
     guarddog_report,
+    main,
     pip_audit_report,
     refresh_badge_document,
 )
@@ -565,3 +566,29 @@ def test_clamav_execution_failure_remains_red_without_scan_count(tmp_path):
     assert badge["status"] == "failed"
     assert badge["color"] == "red"
     assert badge["message"].startswith("failed · ")
+
+
+
+def test_guarddog_low_risk_cli_exit_is_non_blocking(tmp_path, monkeypatch):
+    input_path = tmp_path / "guarddog.json"
+    output_path = tmp_path / "normalized.json"
+    input_path.write_text(json.dumps([{
+        "dependency": "idna",
+        "version": "3.22",
+        "result": {
+            "issues": 1,
+            "errors": {},
+            "risk_score": {"label": "low", "score": 4.9},
+            "risks": [{"threat_rule": "threat-runtime-obfuscation-unicode"}],
+        },
+    }]), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", [
+        "security_status.py", "guarddog",
+        "--input", str(input_path),
+        "--output", str(output_path),
+        "--exit-code", "0",
+        "--scope", "dependencies",
+        "--tool-version", "GuardDog 3.2.0",
+    ])
+    assert main() == 0
+    assert json.loads(output_path.read_text(encoding="utf-8"))["status"] == "low_risk"
