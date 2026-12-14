@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -19,6 +20,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
@@ -28,6 +30,8 @@ jobs:
       - name: Calculate the rolling CI failure count
         id: metric
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/ci_failures.py --output "$RUNNER_TEMP/ci-failures.json"
       - name: Publish the endpoint document
