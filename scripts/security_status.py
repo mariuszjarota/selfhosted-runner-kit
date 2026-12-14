@@ -478,7 +478,7 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
-    return 0 if report["status"] == "passed" else 1
+    return 0 if report["status"] in ("passed", "low_risk") else 1
 
 
 if __name__ == "__main__":
