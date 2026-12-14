@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "label": "CI failures (main, 30d)",
-  "message": "39",
-  "color": "red",
+  "message": "unavailable",
+  "color": "lightgrey",
   "namedLogo": "githubactions",
   "cacheSeconds": 300,
-  "updated_at": "2026-12-14T01:33:43.709967+00:00"
+  "updated_at": "2026-12-14T01:40:05.202554+00:00"
 }
