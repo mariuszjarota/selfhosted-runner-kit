@@ -1,16 +1,20 @@
 """Tests for the public CI failure-count endpoint generator."""
 
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 from scripts.ci_failures import (
     PAGE_SIZE,
     count_failures,
     endpoint_document,
+    fetch_page,
     main,
     write_document,
 )
@@ -105,6 +109,45 @@ class CIFailureCountTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "rate limit"):
             count_failures(fetch_page, NOW)
+
+    def test_api_request_uses_github_token_when_available(self):
+        response = BytesIO(b'{"total_count": 0, "workflow_runs": []}')
+        with (
+            patch.dict(os.environ, {"GITHUB_TOKEN": "test-token"}),
+            patch("scripts.ci_failures.urlopen", return_value=response) as mocked_urlopen,
+        ):
+            self.assertEqual(fetch_page(2, ">=2026-11-14"), {
+                "total_count": 0,
+                "workflow_runs": [],
+            })
+
+        request = mocked_urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+        self.assertIn("page=2", request.full_url)
+        self.assertIn("branch=main", request.full_url)
+
+    def test_api_request_remains_compatible_without_a_token(self):
+        response = BytesIO(b'{"total_count": 0, "workflow_runs": []}')
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("scripts.ci_failures.urlopen", return_value=response) as mocked_urlopen,
+        ):
+            fetch_page(1, ">=2026-11-14")
+
+        request = mocked_urlopen.call_args.args[0]
+        self.assertIsNone(request.get_header("Authorization"))
+
+    def test_http_403_rate_limit_is_reported_as_an_api_error(self):
+        error = HTTPError(
+            "https://api.github.com",
+            403,
+            "rate limit exceeded",
+            {},
+            BytesIO(b'{"message":"API rate limit exceeded"}'),
+        )
+        with patch("scripts.ci_failures.urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "HTTP Error 403: rate limit exceeded"):
+                fetch_page(1, ">=2026-11-14")
 
     def test_zero_and_nonzero_badges_are_explicit(self):
         zero = endpoint_document(0, NOW)
