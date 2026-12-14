@@ -50,6 +50,13 @@ class ReadmeTests(unittest.TestCase):
                 )
                 self.assertTrue(row.endswith(f"| {value} |"), row)
 
+    def test_ci_failure_badge_documents_its_scope_and_live_endpoint(self):
+        self.assertIn("CI failures (main, 30d)", README)
+        self.assertIn("security-status%2Fci-failures.json", README)
+        self.assertIn("rolling 30-day UTC window", README)
+        self.assertIn("unavailable", README)
+        self.assertIn("actions/workflows/ci.yml?query=branch%3Amain", README)
+
     def test_readme_fenced_code_blocks_are_balanced(self):
         fences = [
             line for line in README.splitlines()
