@@ -588,6 +588,18 @@ def test_corrupt_backup_aborts_before_switch(env, monkeypatch):
     assert_untouched(env)
 
 
+def test_manual_rollback_refuses_to_race_with_an_active_update(env):
+    # A running dashboard/systemd update owns update.lock. Manual rollback must
+    # not enter the code/image/database replacement path concurrently.
+    with updater.exclusive_lock(env.state / "update.lock", 0):
+        before = (env.root / "VERSION").read_text()
+        record = env.up.rollback()
+    assert record["outcome"] == "failed"
+    assert "holds" in record["reason"]
+    assert (env.root / "VERSION").read_text() == before
+    assert env.docker.commands("up") == []
+
+
 def test_manual_rollback_without_db_restore(env):
     env.up.update("1.1.0")
     with sqlite3.connect(env.cfg.db) as db:
