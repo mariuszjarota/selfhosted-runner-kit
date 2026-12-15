@@ -203,9 +203,9 @@ def run(command: list[str], *, check: bool = True, cwd: Path | None = None) -> s
 
 
 def write_service() -> None:
-    cloudflared = "/usr/bin/cloudflared"
-    if not Path(cloudflared).is_file():
+    if not CLOUDFLARED_BIN.is_file():
         raise SetupError("cloudflared is not installed at /usr/bin/cloudflared. Install it from Cloudflare's signed APT repository first.")
+    cloudflared = str(CLOUDFLARED_BIN)
     content = f"""[Unit]
 Description=Self-hosted Runner Kit Cloudflare Tunnel
 Wants=network-online.target docker.service
@@ -551,7 +551,7 @@ def rotate() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo.")
     require_interactive()
-    if not STATE_FILE.is_file() or not TOKEN_FILE.is_file() or not SERVICE_FILE.is_file() or not Path("/usr/bin/cloudflared").is_file():
+    if not STATE_FILE.is_file() or not TOKEN_FILE.is_file() or not SERVICE_FILE.is_file() or not CLOUDFLARED_BIN.is_file():
         raise SetupError("A complete managed tunnel installation with the package-managed cloudflared binary is required before token rotation.")
     state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     if state.get("managed_by") != "selfhosted-runner-kit" or not state.get("tunnel_id") or not state.get("account_id") or not state.get("hostname"):
