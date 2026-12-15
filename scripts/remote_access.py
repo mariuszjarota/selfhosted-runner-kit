@@ -564,13 +564,19 @@ def rotate() -> None:
     old_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     if not old_token:
         raise SetupError("The current tunnel token file is empty; refusing to rotate an unverified credential.")
-    new_secret = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
     tunnel_path = f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}"
+    tunnel_name = state.get("tunnel_name")
+    if not isinstance(tunnel_name, str) or not tunnel_name:
+        tunnel_info = api_request(token, "GET", tunnel_path)
+        tunnel_name = tunnel_info.get("name") if isinstance(tunnel_info, dict) else None
+    if not isinstance(tunnel_name, str) or not tunnel_name:
+        raise SetupError("Cloudflare did not return the existing tunnel name; refusing to rotate it.")
+    new_secret = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
     token_installed = False
     try:
         # Keep the existing connector serving traffic while Cloudflare rotates
         # the secret and returns the replacement token.
-        patch_result = api_request(token, "PATCH", tunnel_path, {"tunnel_secret": new_secret})
+        patch_result = api_request(token, "PATCH", tunnel_path, {"name": tunnel_name, "tunnel_secret": new_secret})
         candidate = patch_result.get("token") if isinstance(patch_result, dict) else None
         new_token = candidate if isinstance(candidate, str) else ""
         for attempt in range(5):
