@@ -714,7 +714,7 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
         and (path.suffix in text_suffixes or path.name == "README")
         and not any(part in {".git", ".venv", "__pycache__"} for part in path.parts)
     )
-    invalid_invocation = re.compile(r"\\bbash\\s+(?:\\S*/)?remote_access\\.py\\b")
+    invalid_invocation = re.compile(r"\bbash\s+(?:\S*/)?remote_access\.py\b")
     for path in shipped_text:
         content = path.read_text(encoding="utf-8")
         assert not invalid_invocation.search(content), f"Python module invoked through Bash in {path.relative_to(ROOT)}"
@@ -726,4 +726,4 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
         if "remote_access.py" in line
     ]
     assert len(delegated) == 3
-    assert all(re.match(r"python3\\s+", line) for line in delegated)
+    assert all(re.match(r"python3\s+", line) for line in delegated)
