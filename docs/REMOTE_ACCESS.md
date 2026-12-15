@@ -95,7 +95,7 @@ Stop halts the connector until it is started again; the service remains enabled 
 3. The command generates a fresh 32-byte tunnel secret and rotates it through the Cloudflare API while the current connector continues serving traffic. After retrieving and atomically storing the new connector token, it stops the local replica, disconnects old tunnel connections, and starts the connector with the new token. Expect a brief interruption while the single replica reconnects; zero-downtime rotation requires multiple replicas.
 4. It waits for the tunnel to become healthy, verifies the panel's Secure-cookie runtime setting, and checks that the public hostname redirects unauthenticated HTTPS requests to Cloudflare Access.
 
-If rotation fails after Cloudflare may have accepted the new secret, the connector is deliberately left stopped rather than reconnecting with a possibly revoked token. Rerun `rotate` with a valid API token to generate and install a fresh token. Do not paste API or tunnel tokens into issues, chat, shell command arguments, or terminal transcripts.
+If Cloudflare may have accepted the rotation but the replacement token cannot be retrieved and stored, the existing connector is left running to preserve its current connection, but it may not reconnect if that connection drops; rerun `rotate` immediately. If the new token was stored but cleanup fails, the connector is left stopped. In either case, rerun `rotate` with a valid API token to reconcile the connector. Do not paste API or tunnel tokens into issues, chat, shell command arguments, or terminal transcripts.
 
 ## Remove remote access
 
