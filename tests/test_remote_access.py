@@ -271,8 +271,8 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     monkeypatch.setattr(remote_access, "api_request", record_api)
     remote_access.remove()
     assert deleted == [
-        ("DELETE", "/accounts/account-1/access/apps/app-1"),
         ("DELETE", "/zones/zone-1/dns_records/dns-1"),
+        ("DELETE", "/accounts/account-1/access/apps/app-1"),
         ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections"),
         ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1"),
     ]
