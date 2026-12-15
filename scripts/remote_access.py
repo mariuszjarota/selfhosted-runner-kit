@@ -136,15 +136,18 @@ def delete_cloudflare_resource(token: str, path: str) -> None:
 
 
 def recover_created_result(token: str, path: str, matcher, resource: str, original_error: SetupError) -> dict:
-    try:
-        results = api_request(token, "GET", path)
-    except SetupError:
-        raise original_error
-    matches = [item for item in results if isinstance(item, dict) and matcher(item)] if isinstance(results, list) else []
-    if len(matches) == 1:
-        return matches[0]
-    if len(matches) > 1:
-        raise SetupError(f"Multiple {resource} resources matched an uncertain create response; refusing to choose one.") from original_error
+    for attempt in range(5):
+        try:
+            results = api_request(token, "GET", path)
+        except SetupError:
+            results = []
+        matches = [item for item in results if isinstance(item, dict) and matcher(item)] if isinstance(results, list) else []
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise SetupError(f"Multiple {resource} resources matched an uncertain create response; refusing to choose one.") from original_error
+        if attempt < 4:
+            time.sleep(1)
     raise original_error
 
 
