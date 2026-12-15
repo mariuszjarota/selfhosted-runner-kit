@@ -198,14 +198,9 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
     else:
         raise AssertionError("Provisioning failure was not surfaced")
     assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created") in calls
-    stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
-    cleanup_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/connections"))
-    tunnel_delete_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/tunnel-1"))
-    assert stop_index < cleanup_index < tunnel_delete_index
+    assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created/connections") in calls
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.STATE_FILE.exists()
-    assert "COOKIE_SECURE=false" in (remote_access.PANEL_DIR / ".env").read_text()
-    assert "OTHER=value" in (remote_access.PANEL_DIR / ".env").read_text()
 
 
 def test_setup_requires_existing_access_identity_provider(tmp_path, monkeypatch):
@@ -276,8 +271,14 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
         ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections"),
         ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1"),
     ]
+    stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
+    cleanup_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/connections"))
+    tunnel_delete_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/tunnel-1"))
+    assert stop_index < cleanup_index < tunnel_delete_index
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.STATE_FILE.exists()
+    assert "COOKIE_SECURE=false" in (remote_access.PANEL_DIR / ".env").read_text()
+    assert "OTHER=value" in (remote_access.PANEL_DIR / ".env").read_text()
 
 
 def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_local_files(tmp_path, monkeypatch):
