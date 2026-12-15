@@ -32,6 +32,7 @@ EOF
 
 install_cloudflared() {
   if [[ -x /usr/bin/cloudflared ]]; then
+    dpkg-query -S /usr/bin/cloudflared | grep -q '^cloudflared:' || die "/usr/bin/cloudflared is not owned by the Cloudflare APT package. Remove the unmanaged binary and rerun setup."
     /usr/bin/cloudflared --version
     return
   fi
