@@ -560,42 +560,50 @@ def rotate() -> None:
     if not token or any(character.isspace() for character in token):
         raise SetupError("Cloudflare API token is empty or contains whitespace.")
 
-    stopped = run(["systemctl", "stop", SERVICE], check=False)
-    if stopped.returncode:
-        token = ""
-        raise SetupError("Could not stop the local tunnel service; the token was not rotated.")
-
     old_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
     if not old_token:
         raise SetupError("The current tunnel token file is empty; refusing to rotate an unverified credential.")
     new_secret = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
     tunnel_path = f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}"
+    token_installed = False
     try:
-        api_request(token, "PATCH", tunnel_path, {"tunnel_secret": new_secret})
-        delete_cloudflare_resource(token, tunnel_path + "/connections")
-        new_token = ""
+        # Keep the existing connector serving traffic while Cloudflare rotates
+        # the secret and returns the replacement token.
+        patch_result = api_request(token, "PATCH", tunnel_path, {"tunnel_secret": new_secret})
+        candidate = patch_result.get("token") if isinstance(patch_result, dict) else None
+        new_token = candidate if isinstance(candidate, str) else ""
         for attempt in range(5):
-            candidate = api_request(token, "GET", tunnel_path + "/token")
-            if isinstance(candidate, str) and candidate.startswith("eyJ") and not any(character.isspace() for character in candidate) and candidate != old_token:
-                new_token = candidate
+            if new_token.startswith("eyJ") and not any(character.isspace() for character in new_token) and new_token != old_token:
                 break
-            if attempt < 4:
+            candidate = api_request(token, "GET", tunnel_path + "/token")
+            new_token = candidate if isinstance(candidate, str) else ""
+            if attempt < 4 and (not new_token.startswith("eyJ") or new_token == old_token):
                 time.sleep(1)
-        if not new_token:
-            raise SetupError("Cloudflare did not return a changed tunnel token after rotation. The connector remains stopped; rerun rotate to recover.")
+        if not new_token.startswith("eyJ") or any(character.isspace() for character in new_token) or new_token == old_token:
+            raise SetupError("Cloudflare did not return a changed tunnel token after rotation.")
         atomic_secret(TOKEN_FILE, new_token)
+        token_installed = True
+
+        # Stop the old process only after the new credential is safely stored.
+        stopped = run(["systemctl", "stop", SERVICE], check=False)
+        if stopped.returncode:
+            raise SetupError("The new token was saved, but the old connector could not be stopped.")
+        delete_cloudflare_resource(token, tunnel_path + "/connections")
     except Exception as exc:
+        if token_installed:
+            run(["systemctl", "stop", SERVICE], check=False)
+            detail = "The new token is installed and the connector was left stopped."
+        else:
+            detail = "The existing connector was left running; its current connection may continue, but it cannot reconnect with a revoked token."
         token = ""
         raise SetupError(
-            "Tunnel token rotation did not complete. The connector was left stopped to avoid reconnecting with a possibly revoked token. "
-            "Rerun the rotate command with a valid Cloudflare Tunnel Edit token. "
-            f"Details: {exc}"
+            f"Tunnel token rotation did not complete. {detail} Rerun rotate with a valid Cloudflare Tunnel Edit API token. Details: {exc}"
         ) from None
 
     run(["systemctl", "start", SERVICE])
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        status = api_request("", "GET", tunnel_path)
+        status = api_request(token, "GET", tunnel_path)
         if not isinstance(status, dict):
             raise SetupError("Cloudflare returned an incomplete tunnel-health response after rotation.")
         if status.get("status") == "healthy":
@@ -611,7 +619,6 @@ def rotate() -> None:
     new_secret = ""
     print("Cloudflare Tunnel token rotated, old connections disconnected, and the new connector verified healthy.")
     print("The new token is stored in the root-only credential file; no token value was printed.")
-
 
 def remove() -> None:
     if os.geteuid() != 0:
