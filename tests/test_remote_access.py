@@ -694,6 +694,7 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
     wrapper = (ROOT / "scripts" / "remote-access.sh").read_text()
     docs = (ROOT / "docs" / "REMOTE_ACCESS.md").read_text()
     uninstaller = (ROOT / "scripts" / "uninstall.sh").read_text()
+    updater = (ROOT / "scripts" / "updater.py").read_text()
 
     # Public install and recovery commands must use the shell wrapper. The
     # wrapper translates its install alias to the Python CLI's "setup" action.
@@ -704,6 +705,7 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
     assert 'python3 "$DIR/scripts/remote_access.py" setup' in wrapper
     assert 'python3 "$DIR/scripts/remote_access.py" rotate' in wrapper
     assert 'python3 "$DIR/scripts/remote_access.py" remove' in wrapper
+    assert 'MANAGED_PATHS = ("app", "scripts", "systemd", "docs' in updater
 
     # Scan all shipped text/configuration files, not only the primary README
     # path: this includes scripts, updater/recovery output, docs, systemd and CI.
