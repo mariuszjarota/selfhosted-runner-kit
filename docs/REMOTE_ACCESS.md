@@ -21,7 +21,7 @@ The wizard creates only one ingress rule for the supplied hostname and a termina
 
 - Debian 12 or Ubuntu 22.04/24.04 with root/sudo access, systemd, Docker Compose, and outbound HTTPS.
 - An active Cloudflare zone for the domain you want to use.
-- At least one configured Cloudflare Access identity provider. One-time PIN is suitable for a small administrator allowlist; an organization IdP is also supported.
+- At least one configured Cloudflare Access identity provider. New Zero Trust organizations use the Cloudflare identity provider by default. If your account has none, add One-time PIN under Zero Trust → Integrations → Identity providers, or configure your organization IdP, then rerun the wizard. One-time PIN is suitable for a small administrator allowlist.
 - A Cloudflare API token scoped to the one account and zone. Create it in Cloudflare Dashboard → My Profile → API Tokens → Create Token → Custom token with:
 
 | Scope | Permission |
