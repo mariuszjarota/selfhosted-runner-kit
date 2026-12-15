@@ -10,6 +10,7 @@ import getpass
 import json
 import os
 import re
+import secrets
 import ssl
 import subprocess
 import sys
@@ -553,7 +554,7 @@ def rotate() -> None:
     if not STATE_FILE.is_file() or not TOKEN_FILE.is_file() or not SERVICE_FILE.is_file():
         raise SetupError("A complete managed tunnel installation is required before token rotation.")
     state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    if state.get("managed_by") != "selfhosted-runner-kit" or not state.get("tunnel_id") or not state.get("account_id"):
+    if state.get("managed_by") != "selfhosted-runner-kit" or not state.get("tunnel_id") or not state.get("account_id") or not state.get("hostname"):
         raise SetupError("The saved tunnel state is incomplete or unrecognized; refusing token rotation.")
     token = get_secret("Cloudflare API token with Cloudflare Tunnel Edit permission (input hidden): ").strip()
     if not token or any(character.isspace() for character in token):
@@ -581,7 +582,6 @@ def rotate() -> None:
             f"Details: {exc}"
         ) from None
 
-    token = ""
     run(["systemctl", "start", SERVICE])
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
@@ -595,6 +595,9 @@ def rotate() -> None:
         raise SetupError("The new tunnel token was saved, but the connector did not become healthy. Use status/logs and retry start.")
     verify_panel_secure_cookie()
     verify_public_access(state["hostname"])
+    token = ""
+    new_token = ""
+    new_secret = ""
     print("Cloudflare Tunnel token rotated, old connections disconnected, and the new connector verified healthy.")
     print("The new token is stored in the root-only credential file; no token value was printed.")
 
