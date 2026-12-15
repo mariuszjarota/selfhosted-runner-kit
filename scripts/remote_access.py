@@ -314,21 +314,35 @@ def provision() -> None:
     env_file = PANEL_DIR / ".env"
     if not env_file.is_file():
         raise SetupError("The panel must be installed at /opt/selfhosted-runner-kit first.")
-    if not re.search(r"(?m)^COOKIE_SECURE=true\s*$", env_file.read_text(encoding="utf-8")):
-        raise SetupError("COOKIE_SECURE=true must be set before remote access is enabled. Run the guided shell command, which updates and restores this setting safely.")
-    if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode:
-        raise SetupError("The local panel is not healthy at 127.0.0.1:8080. Start it before remote setup.")
+    original_env = env_file.read_text(encoding="utf-8")
+    cookie_changed = not re.search(r"(?m)^COOKIE_SECURE=true\s*$", original_env)
+    if cookie_changed and not set_panel_cookie_secure(True):
+        try:
+            restore_panel_env(original_env)
+        except Exception as exc:
+            print(f"WARNING: Could not restore the previous panel environment: {exc}", file=sys.stderr)
+        raise SetupError("Could not enable secure session cookies and recreate the panel. Remote access was not provisioned.")
 
-    print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
-    print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access Apps and Policies Edit; Identity Providers Read; Zone: DNS Edit and Zone Read.")
-    zone, hostname, email = validate_inputs(
-        input("Cloudflare zone (for example example.com): "),
-        input("Public hostname (for example runners.example.com): "),
-        input("Administrator email allowed by Cloudflare Access: "),
-    )
-    token = getpass.getpass("Cloudflare API token (input hidden): ").strip()
-    if not token or any(character.isspace() for character in token):
-        raise SetupError("Cloudflare API token is empty or contains whitespace.")
+    try:
+        if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode:
+            raise SetupError("The local panel is not healthy at 127.0.0.1:8080. Start it before remote setup.")
+        print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
+        print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access Apps and Policies Edit; Identity Providers Read; Zone: DNS Edit and Zone Read.")
+        zone, hostname, email = validate_inputs(
+            input("Cloudflare zone (for example example.com): "),
+            input("Public hostname (for example runners.example.com): "),
+            input("Administrator email allowed by Cloudflare Access: "),
+        )
+        token = getpass.getpass("Cloudflare API token (input hidden): ").strip()
+        if not token or any(character.isspace() for character in token):
+            raise SetupError("Cloudflare API token is empty or contains whitespace.")
+    except Exception:
+        if cookie_changed:
+            try:
+                restore_panel_env(original_env)
+            except Exception as exc:
+                print(f"WARNING: Could not restore the previous panel environment: {exc}", file=sys.stderr)
+        raise
 
     created: dict[str, str] = {}
     try:
@@ -482,6 +496,11 @@ def provision() -> None:
             STATE_FILE.unlink(missing_ok=True)
             SERVICE_FILE.unlink(missing_ok=True)
             run(["systemctl", "daemon-reload"], check=False)
+        if cookie_changed:
+            try:
+                restore_panel_env(original_env)
+            except Exception as exc:
+                print(f"WARNING: Could not restore the previous panel environment: {exc}", file=sys.stderr)
         raise
     finally:
         token = ""
