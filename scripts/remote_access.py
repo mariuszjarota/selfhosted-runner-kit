@@ -274,6 +274,15 @@ def set_panel_cookie_secure(enabled: bool) -> bool:
     return True
 
 
+def verify_panel_secure_cookie() -> None:
+    result = run([
+        "docker", "compose", "exec", "-T", "panel", "python3", "-c",
+        "import os,sys; sys.exit(0 if os.getenv('COOKIE_SECURE', '').lower() == 'true' else 1)",
+    ], check=False, cwd=PANEL_DIR)
+    if result.returncode:
+        raise SetupError("The running panel container is not using COOKIE_SECURE=true; refusing to publish remote access.")
+
+
 def restore_panel_env(original_content: str) -> None:
     fd, temp_name = tempfile.mkstemp(prefix=".runner-kit-env-rollback-", dir=PANEL_DIR)
     try:
@@ -344,6 +353,7 @@ def provision() -> None:
                 time.sleep(3)
         else:
             raise SetupError("The local panel did not become healthy at 127.0.0.1:8080 within 60 seconds.")
+        verify_panel_secure_cookie()
         print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
         print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access: Apps and Policies Edit; Access: Organizations, Identity Providers, and Groups Read; Zone: DNS Edit and Zone Read.")
         zone, hostname, email = validate_inputs(
