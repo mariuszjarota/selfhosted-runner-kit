@@ -33,6 +33,8 @@ SERVICE = "selfhosted-runner-kit-tunnel"
 LOCK_FILE = Path("/run/lock/selfhosted-runner-kit-remote-access.lock")
 ORIGIN = "http://127.0.0.1:8080"
 PANEL_DIR = Path("/opt/selfhosted-runner-kit")
+PANEL_STARTUP_TIMEOUT = 180
+PANEL_POLL_INTERVAL = 3
 HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -308,6 +310,74 @@ def restore_panel_env(original_content: str) -> None:
         print("WARNING: Previous .env was restored, but the panel did not restart. Restart it manually.", file=sys.stderr)
 
 
+def redact_diagnostic_text(value: str) -> str:
+    """Remove common credential formats before showing container logs to an operator."""
+    value = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]+=*", r"\1[REDACTED]", value)
+    value = re.sub(
+        r"(?i)\b(api[_-]?token|access[_-]?token|tunnel[_-]?token|password|secret|authorization)\b(\s*[:=]\s*)[^\s,;]+",
+        r"\1\2[REDACTED]",
+        value,
+    )
+    value = re.sub(r"\beyJ[A-Za-z0-9_-]{12,}(?:\.[A-Za-z0-9_-]+){0,2}\b", "[REDACTED_TOKEN]", value)
+    value = re.sub(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", "[REDACTED_TOKEN]", value)
+    return value
+
+
+def panel_startup_diagnostics() -> str:
+    """Collect bounded, credential-redacted diagnostics without exposing container env."""
+    sections = []
+    commands = [
+        ("Compose service state", ["docker", "compose", "ps", "--all", "--format", "json", "panel"]),
+        ("Panel container logs (last 80 lines)", ["docker", "compose", "logs", "--no-color", "--tail=80", "panel"]),
+    ]
+    for label, command in commands:
+        result = run(command, check=False, cwd=PANEL_DIR)
+        output = (result.stdout or "").strip()
+        error_output = (result.stderr or "").strip()
+        details = output or error_output or f"Command exited with status {result.returncode} and returned no output."
+        details = redact_diagnostic_text(details)
+        sections.append(f"{label}:\n{details[-12000:]}")
+    return "\n".join(sections)
+
+
+def ensure_panel_ready(timeout_seconds: int = PANEL_STARTUP_TIMEOUT) -> None:
+    """Start the panel if needed and wait for its real HTTP health endpoint."""
+    started = run(["docker", "compose", "up", "-d", "panel"], check=False, cwd=PANEL_DIR)
+    if started.returncode:
+        details = redact_diagnostic_text((started.stderr or started.stdout or "").strip())
+        diagnostics = panel_startup_diagnostics()
+        raise SetupError(
+            "Could not start the management panel with Docker Compose. "
+            + (f"Compose reported: {details[-2000:]}. " if details else "")
+            + f"\n{diagnostics}"
+        )
+
+    deadline = time.monotonic() + timeout_seconds
+    last_error = "The health endpoint did not return HTTP 200."
+    while True:
+        response = run(
+            [
+                "curl", "--fail", "--silent", "--show-error",
+                "--connect-timeout", "2", "--max-time", "5",
+                f"{ORIGIN}/healthz",
+            ],
+            check=False,
+        )
+        if response.returncode == 0:
+            return
+        last_error = redact_diagnostic_text((response.stderr or response.stdout or "").strip()) or last_error
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(PANEL_POLL_INTERVAL, remaining))
+
+    diagnostics = panel_startup_diagnostics()
+    raise SetupError(
+        f"The local panel did not become healthy at 127.0.0.1:8080 within {timeout_seconds} seconds. "
+        f"Last readiness error: {last_error[-1000:]}\n{diagnostics}"
+    )
+
+
 def verify_public_access(hostname: str) -> None:
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -349,13 +419,7 @@ def provision() -> None:
         raise SetupError("Could not enable secure session cookies and recreate the panel. Remote access was not provisioned.")
 
     try:
-        for attempt in range(20):
-            if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode == 0:
-                break
-            if attempt < 19:
-                time.sleep(3)
-        else:
-            raise SetupError("The local panel did not become healthy at 127.0.0.1:8080 within 60 seconds.")
+        ensure_panel_ready()
         verify_panel_secure_cookie()
         print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
         print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access: Apps and Policies Edit; Access: Organizations, Identity Providers, and Groups Read; Zone: DNS Edit and Zone Read.")
