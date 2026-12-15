@@ -38,6 +38,16 @@ class SetupError(RuntimeError):
     """An actionable, secret-safe setup failure."""
 
 
+def require_interactive() -> None:
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise SetupError("This operation requires an interactive terminal so Cloudflare credentials are never echoed.")
+
+
+def get_secret(prompt: str) -> str:
+    require_interactive()
+    return getpass.getpass(prompt)
+
+
 def validate_inputs(zone: str, hostname: str, email: str) -> tuple[str, str, str]:
     zone = zone.strip().lower().rstrip(".")
     hostname = hostname.strip().lower().rstrip(".")
@@ -309,6 +319,7 @@ def verify_public_access(hostname: str) -> None:
 def provision() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo: sudo bash scripts/remote-access.sh install")
+    require_interactive()
     if STATE_FILE.exists() or SERVICE_FILE.exists() or TOKEN_FILE.exists():
         raise SetupError("A Runner Kit tunnel or unmanaged tunnel credential is already present. Use status or remove before provisioning again.")
     env_file = PANEL_DIR / ".env"
@@ -338,7 +349,7 @@ def provision() -> None:
             input("Public hostname (for example runners.example.com): "),
             input("Administrator email allowed by Cloudflare Access: "),
         )
-        token = getpass.getpass("Cloudflare API token (input hidden): ").strip()
+        token = get_secret("Cloudflare API token (input hidden): ").strip()
         if not token or any(character.isspace() for character in token):
             raise SetupError("Cloudflare API token is empty or contains whitespace.")
     except Exception:
@@ -517,7 +528,7 @@ def remove() -> None:
         raise SetupError("Run with sudo.")
     if not STATE_FILE.exists():
         if SERVICE_FILE.exists() or TOKEN_FILE.exists():
-            keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
+            keep_secure_cookie = sys.stdin.isatty() and sys.stdout.isatty() and input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
             run(["systemctl", "disable", "--now", SERVICE], check=False)
             SERVICE_FILE.unlink(missing_ok=True)
             TOKEN_FILE.unlink(missing_ok=True)
@@ -534,7 +545,7 @@ def remove() -> None:
     state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     if state.get("managed_by") != "selfhosted-runner-kit":
         raise SetupError("The saved state is not recognized as a Runner Kit managed tunnel; refusing cleanup.")
-    token = getpass.getpass("Cloudflare API token with Tunnel, Access Apps/Policies and DNS edit permissions (input hidden): ").strip()
+    token = get_secret("Cloudflare API token with Tunnel, Access Apps/Policies and DNS edit permissions (input hidden): ").strip()
     if not token:
         raise SetupError("Cloudflare API token is required to remove provider resources safely.")
     keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
