@@ -37,7 +37,8 @@ def test_installer_installs_helper_and_uninstaller_removes_it():
     install, uninstall = text("scripts/install.sh"), text("scripts/uninstall.sh")
     assert 'updater.py" install-helper' in install
     assert install.index("docker compose up -d") < install.index("install-helper")
-    assert "remote-access.sh" not in install
+    assert "Enable guided Cloudflare Tunnel remote access now?" in install
+    assert 'remote-access.sh" install' in install
     for unit in ("selfhosted-runner-kit-update.service", "selfhosted-runner-kit-update.path"):
         assert unit in uninstall
     assert "/var/lib/selfhosted-runner-kit" in uninstall
