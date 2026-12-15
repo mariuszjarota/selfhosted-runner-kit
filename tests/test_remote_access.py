@@ -145,6 +145,112 @@ def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_
     assert access_index < dns_index
 
 
+def test_ensure_panel_ready_starts_a_stopped_panel_and_waits_for_health(monkeypatch, tmp_path):
+    commands = []
+    responses = iter([
+        subprocess.CompletedProcess(["curl"], 7, "", "Connection refused"),
+        subprocess.CompletedProcess(["curl"], 0, "", ""),
+    ])
+
+    def fake_run(command, **kwargs):
+        commands.append((command, kwargs.get("cwd")))
+        if command[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "curl":
+            return next(responses)
+        raise AssertionError(f"Unexpected command: {command}")
+
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(remote_access, "run", fake_run)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+
+    remote_access.ensure_panel_ready(timeout_seconds=10)
+
+    assert commands[0][0] == ["docker", "compose", "up", "-d", "panel"]
+    assert sum(command[0] == "curl" for command, _cwd in commands) == 2
+    assert commands[0][1] == tmp_path
+    assert all(cwd is None for command, cwd in commands[1:])
+
+
+def test_ensure_panel_ready_reports_compose_start_failure_and_diagnostics(monkeypatch, tmp_path):
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        if command[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(command, 1, "", "Docker daemon unavailable")
+        if command[:4] == ["docker", "compose", "ps", "--all"]:
+            return subprocess.CompletedProcess(command, 0, "panel exited (1)", "")
+        if command[:4] == ["docker", "compose", "logs", "--no-color"]:
+            return subprocess.CompletedProcess(command, 0, "Application startup failed", "")
+        raise AssertionError(f"Unexpected command: {command}")
+
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(remote_access, "run", fake_run)
+
+    try:
+        remote_access.ensure_panel_ready(timeout_seconds=1)
+    except remote_access.SetupError as exc:
+        message = str(exc)
+        assert "Could not start the management panel" in message
+        assert "Docker daemon unavailable" in message
+        assert "panel exited (1)" in message
+        assert "Application startup failed" in message
+    else:
+        raise AssertionError("Panel startup failure was not reported")
+
+    assert not any(command[0] == "curl" for command in commands)
+
+
+def test_ensure_panel_ready_includes_health_endpoint_error_body(monkeypatch, tmp_path):
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        if command[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "curl":
+            return subprocess.CompletedProcess(
+                command, 22, "Docker unavailable: Cannot connect to the Docker daemon", "HTTP 503"
+            )
+        if command[0:3] == ["docker", "compose", "ps"]:
+            return subprocess.CompletedProcess(command, 0, "panel running (unhealthy)", "")
+        if command[0:3] == ["docker", "compose", "logs"]:
+            return subprocess.CompletedProcess(command, 0, "startup log", "")
+        raise AssertionError(f"Unexpected command: {command}")
+
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(remote_access, "run", fake_run)
+
+    try:
+        remote_access.ensure_panel_ready(timeout_seconds=0)
+    except remote_access.SetupError as exc:
+        assert "Docker unavailable: Cannot connect to the Docker daemon" in str(exc)
+        assert "panel running (unhealthy)" in str(exc)
+    else:
+        raise AssertionError("An unhealthy Docker-backed health endpoint was accepted")
+
+    curl_command = next(command for command in commands if command[0] == "curl")
+    assert "--fail-with-body" in curl_command
+
+
+def test_panel_startup_diagnostics_redact_secrets(monkeypatch, tmp_path):
+    outputs = iter([
+        subprocess.CompletedProcess([], 0, '{"State":"running"}', ""),
+        subprocess.CompletedProcess([], 0, "api_token=super-secret Bearer abc.def.ghi eyJabcdefghijklmnop.qwerty", ""),
+    ])
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(remote_access, "run", lambda *_args, **_kwargs: next(outputs))
+
+    diagnostics = remote_access.panel_startup_diagnostics()
+
+    assert "running" in diagnostics
+    assert "super-secret" not in diagnostics
+    assert "abc.def.ghi" not in diagnostics
+    assert "eyJabcdefghijklmnop" not in diagnostics
+    assert "[REDACTED]" in diagnostics
+
+
 def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
     monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
@@ -162,6 +268,7 @@ def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, m
 
     monkeypatch.setattr(remote_access, "run", fake_run)
     monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(remote_access, "PANEL_STARTUP_TIMEOUT", 0)
     remote_access.PANEL_DIR.mkdir()
     env_file = remote_access.PANEL_DIR / ".env"
     env_file.write_text("COOKIE_SECURE=false\nOTHER=value\n")
