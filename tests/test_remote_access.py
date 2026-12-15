@@ -1,65 +1,274 @@
 # Copyright (C) 2026 Mariusz Jarota
 # SPDX-License-Identifier: GPL-2.0
+import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("remote_access", ROOT / "scripts" / "remote_access.py")
+remote_access = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(remote_access)
 
 
-def test_remote_access_is_opt_in_and_targets_loopback_only():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
+def test_remote_access_is_opt_in_and_panel_origin_stays_loopback_only():
     compose = (ROOT / "compose.yaml").read_text()
     installer = (ROOT / "scripts" / "install.sh").read_text()
+    script = (ROOT / "scripts" / "remote-access.sh").read_text()
     assert '"127.0.0.1:8080:8080"' in compose
-    assert 'readonly ORIGIN="http://127.0.0.1:8080"' in script
-    assert "cmd_install" in script
-    assert "remote-access.sh" not in installer
+    assert 'ORIGIN = "http://127.0.0.1:8080"' in (ROOT / "scripts" / "remote_access.py").read_text()
+    assert "Enable guided Cloudflare Tunnel remote access now?" in installer
+    assert 'remote_access.py" setup' in script
+    assert "remote-access.sh" not in compose
 
 
-def test_remote_access_requires_secure_cookies_and_access_policy():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
-    assert "grep -Eq '^COOKIE_SECURE=true$'" in script
-    assert "Confirm Cloudflare Access is configured" in script
-    assert "unauthenticated access is denied" in script
+def test_hostname_and_email_validation():
+    assert remote_access.validate_inputs("example.com", "runners.example.com", "admin@example.com") == (
+        "example.com", "runners.example.com", "admin@example.com"
+    )
+    for zone, hostname, email in [
+        ("example.com", "runners.other.com", "admin@example.com"),
+        ("example.com", "runners.example.com", "not-an-email"),
+        ("example.com", "https://runners.example.com", "admin@example.com"),
+        ("bad zone", "runners.bad zone", "admin@example.com"),
+    ]:
+        try:
+            remote_access.validate_inputs(zone, hostname, email)
+        except remote_access.SetupError:
+            pass
+        else:
+            raise AssertionError("Invalid Cloudflare setup input was accepted")
 
 
-def test_tunnel_token_is_stored_with_restricted_permissions():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
-    service = (ROOT / "systemd" / "selfhosted-runner-kit-tunnel.service").read_text()
-    assert 'install -d -o root -g root -m 0700 "$CONFIG_DIR"' in script
-    assert 'chmod 0600 "$tmp"' in script
-    assert 'chown root:root "$tmp"' in script
-    assert 'printf \'%s\' "$token" > "$tmp"' in script
-    assert "--token-file /etc/cloudflared/tunnel.token" in service
-    assert 'echo "$token"' not in script
+def test_tunnel_ingress_only_routes_panel_and_has_terminal_fallback():
+    config = remote_access.build_tunnel_config("runners.example.com")
+    assert config == {
+        "config": {"ingress": [
+            {"hostname": "runners.example.com", "service": "http://127.0.0.1:8080"},
+            {"service": "http_status:404"},
+        ]}
+    }
+    assert all("docker.sock" not in str(rule) and "2375" not in str(rule) for rule in config["config"]["ingress"])
 
 
-def test_remote_managed_tunnel_does_not_read_local_config_or_expose_other_services():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
-    service = (ROOT / "systemd" / "selfhosted-runner-kit-tunnel.service").read_text()
-    assert "--config" not in script
-    assert "--config" not in service
-    assert "docker.sock" not in script
-    assert "127.0.0.1:2375" not in script
-    assert "127.0.0.1:2376" not in script
-    assert "2375" not in service
-    assert "2376" not in service
+def test_access_policy_is_restricted_to_explicit_admin_and_mfa():
+    payload = remote_access.build_access_app_payload("runners.example.com", "admin@example.com")
+    policy = payload["policies"][0]
+    assert payload["type"] == "self_hosted"
+    assert policy["decision"] == "allow"
+    assert policy["include"] == [{"email": {"email": "admin@example.com"}}]
+    assert policy["exclude"] == []
+    assert payload["mfa_config"] == {
+        "mfa_disabled": False,
+        "session_duration": "1h",
+        "allowed_authenticators": ["totp", "security_key"],
+    }
 
 
-def test_cloudflared_uses_cloudflare_signed_apt_repository():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
-    assert "https://pkg.cloudflare.com/cloudflare-main.gpg" in script
-    assert "signed-by=/usr/share/keyrings/cloudflare-main.gpg" in script
-    assert "apt-get install -y cloudflared" in script
+def test_api_request_never_includes_token_in_cloudflare_error(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self):
+            return json.dumps({"success": False, "errors": [{"message": "permission denied"}]}).encode()
+
+    monkeypatch.setattr(remote_access.urllib.request, "urlopen", lambda *_args, **_kwargs: Response())
+    try:
+        remote_access.api_request("super-secret-token", "GET", "/zones")
+    except remote_access.SetupError as exc:
+        assert "permission denied" in str(exc)
+        assert "super-secret-token" not in str(exc)
+    else:
+        raise AssertionError("Failed Cloudflare API response was accepted")
 
 
-def test_token_rotation_restores_previous_credential_on_failure():
-    script = (ROOT / "scripts" / "remote-access.sh").read_text()
-    assert "cp --preserve=mode,ownership" in script
-    assert "previous token restored" in script
+def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.setattr(remote_access, "write_service", lambda: calls.append(("service", None)))
+    monkeypatch.setattr(remote_access, "verify_public_access", lambda _host: None)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
+    answers = iter(["example.com", "runners.example.com", "admin@example.com"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token-never-persisted")
+
+    def fake_api(token, method, path, payload=None):
+        assert token == "api-token-never-persisted"
+        calls.append((method, path, payload))
+        if path.startswith("/zones?"):
+            return [{"name": "example.com", "id": "zone-1", "account": {"id": "account-1"}}]
+        if path.endswith("/access/identity_providers?per_page=100"):
+            return [{"id": "idp-1", "type": "onetimepin"}]
+        if path.endswith("/dns_records?name=runners.example.com&per_page=100"):
+            return []
+        if path.endswith("/access/apps?domain=runners.example.com&exact=true&per_page=100"):
+            return []
+        if method == "POST" and path.endswith("/cfd_tunnel"):
+            return {"id": "tunnel-1"}
+        if method == "POST" and path.endswith("/dns_records"):
+            return {"id": "dns-1"}
+        if method == "POST" and path.endswith("/access/apps"):
+            return {"id": "app-1"}
+        if path.endswith("/tunnel-1/token"):
+            return "eyJ-test-tunnel-token"
+        if path.endswith("/tunnel-1"):
+            return {"status": "healthy"}
+        return {}
+
+    monkeypatch.setattr(remote_access, "api_request", fake_api)
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\n")
+    remote_access.provision()
+
+    state = json.loads(remote_access.STATE_FILE.read_text())
+    assert state["hostname"] == "runners.example.com"
+    assert state["access_app_id"] == "app-1"
+    assert remote_access.TOKEN_FILE.read_text().strip() == "eyJ-test-tunnel-token"
+    assert "api-token-never-persisted" not in remote_access.STATE_FILE.read_text()
+    assert any(call[0] == "PUT" and call[1].endswith("/configurations") for call in calls if len(call) == 3)
+    assert any(call[0] == "POST" and call[1].endswith("/access/apps") for call in calls if len(call) == 3)
 
 
-def test_project_uninstaller_removes_tunnel_service_and_token():
-    uninstall = (ROOT / "scripts" / "uninstall.sh").read_text()
-    assert "selfhosted-runner-kit-tunnel.service" in uninstall
-    assert 'rm -f /etc/cloudflared/tunnel.token' in uninstall
-    assert "systemctl daemon-reload" in uninstall
+def test_setup_refuses_insecure_cookie_configuration(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=false\n")
+    try:
+        remote_access.provision()
+    except remote_access.SetupError as exc:
+        assert "COOKIE_SECURE=true" in str(exc)
+    else:
+        raise AssertionError("Remote access was allowed with insecure cookies")
+
+
+def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.setattr(remote_access, "write_service", lambda: None)
+    monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
+    answers = iter(["example.com", "runners.example.com", "admin@example.com"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+
+    def failing_api(_token, method, path, _payload=None):
+        calls.append((method, path))
+        if path.startswith("/zones?"):
+            return [{"name": "example.com", "id": "zone-1", "account": {"id": "account-1"}}]
+        if path.endswith("/access/identity_providers?per_page=100"):
+            return [{"id": "idp-1", "type": "onetimepin"}]
+        if path.endswith("/dns_records?name=runners.example.com&per_page=100"):
+            return []
+        if path.endswith("/access/apps?domain=runners.example.com&exact=true&per_page=100"):
+            return []
+        if method == "POST" and path.endswith("/cfd_tunnel"):
+            return {"id": "tunnel-created"}
+        if method == "PUT":
+            raise remote_access.SetupError("simulated configuration failure")
+        return {}
+
+    monkeypatch.setattr(remote_access, "api_request", failing_api)
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\n")
+    try:
+        remote_access.provision()
+    except remote_access.SetupError as exc:
+        assert "simulated configuration failure" in str(exc)
+    else:
+        raise AssertionError("Provisioning failure was not surfaced")
+    assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created") in calls
+    assert not remote_access.TOKEN_FILE.exists()
+    assert not remote_access.STATE_FILE.exists()
+
+
+def test_setup_requires_existing_access_identity_provider(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    answers = iter(["example.com", "runners.example.com", "admin@example.com"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+
+    def fake_api(_token, method, path, _payload=None):
+        calls.append((method, path))
+        if path.startswith("/zones?"):
+            return [{"name": "example.com", "id": "zone-1", "account": {"id": "account-1"}}]
+        if path.endswith("/access/identity_providers?per_page=100"):
+            return []
+        return []
+
+    monkeypatch.setattr(remote_access, "api_request", fake_api)
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\n")
+    try:
+        remote_access.provision()
+    except remote_access.SetupError as exc:
+        assert "identity provider" in str(exc)
+    else:
+        raise AssertionError("Setup continued without an Access identity provider")
+    assert not any(method == "POST" for method, _path in calls)
+
+
+def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+    remote_access.CONFIG_DIR.mkdir()
+    remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
+    remote_access.STATE_FILE.write_text(json.dumps({
+        "managed_by": "selfhosted-runner-kit", "account_id": "account-1", "zone_id": "zone-1",
+        "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "dns_record_id": "dns-1", "access_app_id": "app-1",
+    }))
+    deleted = []
+    monkeypatch.setattr(remote_access, "api_request", lambda _token, method, path, _payload=None: deleted.append((method, path)) or {})
+    remote_access.remove()
+    assert deleted == [
+        ("DELETE", "/accounts/account-1/access/apps/app-1"),
+        ("DELETE", "/zones/zone-1/dns_records/dns-1"),
+        ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1"),
+    ]
+    assert not remote_access.TOKEN_FILE.exists()
+    assert not remote_access.STATE_FILE.exists()
+
+
+def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_local_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    remote_access.CONFIG_DIR.mkdir()
+    remote_access.TOKEN_FILE.write_text("legacy-secret-token")
+    remote_access.SERVICE_FILE.parent.mkdir()
+    remote_access.SERVICE_FILE.write_text("[Service]\n")
+    remote_access.remove()
+    assert not remote_access.TOKEN_FILE.exists()
+    assert not remote_access.SERVICE_FILE.exists()
