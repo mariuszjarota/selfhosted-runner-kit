@@ -63,9 +63,10 @@ def build_tunnel_config(hostname: str) -> dict:
     ]}}
 
 
-def build_access_app_payload(hostname: str, email: str) -> dict:
+def build_access_app_payload(hostname: str, email: str, tunnel_id: str | None = None) -> dict:
+    suffix = " - " + tunnel_id[:8] if tunnel_id else ""
     return {
-        "name": "Self-hosted Runner Kit - " + hostname,
+        "name": "Self-hosted Runner Kit - " + hostname + suffix,
         "domain": hostname,
         "type": "self_hosted",
         "session_duration": "12h",
@@ -75,7 +76,7 @@ def build_access_app_payload(hostname: str, email: str) -> dict:
             "allowed_authenticators": ["totp", "security_key"],
         },
         "policies": [{
-            "name": "Runner Kit administrators - " + hostname,
+            "name": "Runner Kit administrators - " + hostname + suffix,
             "decision": "allow",
             "include": [{"email": {"email": email}}],
             "exclude": [],
@@ -123,6 +124,19 @@ def delete_cloudflare_resource(token: str, path: str) -> None:
     except SetupError as exc:
         if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
             raise
+
+
+def recover_created_result(token: str, path: str, matcher, resource: str, original_error: SetupError) -> dict:
+    try:
+        results = api_request(token, "GET", path)
+    except SetupError:
+        raise original_error
+    matches = [item for item in results if isinstance(item, dict) and matcher(item)] if isinstance(results, list) else []
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise SetupError(f"Multiple {resource} resources matched an uncertain create response; refusing to choose one.") from original_error
+    raise original_error
 
 
 def api_request(token: str, method: str, path: str, payload: dict | None = None):
@@ -314,25 +328,57 @@ def provision() -> None:
             raise SetupError("A Cloudflare Access application already protects this hostname. Choose another hostname or remove the existing app first.")
 
         tunnel_name = "runner-kit-" + uuid.uuid4().hex[:10]
-        tunnel = api_request(token, "POST", f"/accounts/{account_id}/cfd_tunnel", {"name": tunnel_name, "config_src": "cloudflare"})
+        tunnel_list_path = f"/accounts/{account_id}/cfd_tunnel?" + urllib.parse.urlencode({"name": tunnel_name, "is_deleted": "false", "per_page": 100})
+        try:
+            tunnel = api_request(token, "POST", f"/accounts/{account_id}/cfd_tunnel", {"name": tunnel_name, "config_src": "cloudflare"})
+        except SetupError as create_error:
+            tunnel = recover_created_result(token, tunnel_list_path, lambda item: item.get("name") == tunnel_name, "tunnel", create_error)
         if not isinstance(tunnel, dict) or not tunnel.get("id"):
-            raise SetupError("Cloudflare created no usable tunnel identifier; check the account and API response.")
+            tunnel = recover_created_result(token, tunnel_list_path, lambda item: item.get("name") == tunnel_name, "tunnel", SetupError("Cloudflare did not return a tunnel identifier."))
         created["tunnel_id"] = tunnel["id"]
         tunnel_id = tunnel["id"]
         save_state(account_id, zone_id, hostname, created)
         api_request(token, "PUT", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations", build_tunnel_config(hostname))
         # Create Access before publishing DNS so a partially completed setup can
         # never expose the panel without its identity policy.
-        access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", build_access_app_payload(hostname, email))
+        app_payload = build_access_app_payload(hostname, email, tunnel_id)
+        app_list_path = f"/accounts/{account_id}/access/apps?" + urllib.parse.urlencode({"domain": hostname, "exact": "true", "per_page": 100})
+        try:
+            access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", app_payload)
+        except SetupError as create_error:
+            access = recover_created_result(
+                token, app_list_path,
+                lambda item: item.get("domain", "").lower() == hostname and item.get("name") == app_payload["name"],
+                "Access application", create_error,
+            )
         if not isinstance(access, dict) or not access.get("id"):
-            raise SetupError("Cloudflare did not return the created Access application identifier.")
+            access = recover_created_result(
+                token, app_list_path,
+                lambda item: item.get("domain", "").lower() == hostname and item.get("name") == app_payload["name"],
+                "Access application", SetupError("Cloudflare did not return the Access application identifier."),
+            )
         created["access_app_id"] = access["id"]
         save_state(account_id, zone_id, hostname, created)
-        dns = api_request(token, "POST", f"/zones/{zone_id}/dns_records", {
-            "type": "CNAME", "name": hostname, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1
+        dns_content = f"{tunnel_id}.cfargotunnel.com"
+        dns_list_path = f"/zones/{zone_id}/dns_records?" + urllib.parse.urlencode({
+            "name": hostname, "type": "CNAME", "content": dns_content, "per_page": 100
         })
+        try:
+            dns = api_request(token, "POST", f"/zones/{zone_id}/dns_records", {
+                "type": "CNAME", "name": hostname, "content": dns_content, "proxied": True, "ttl": 1
+            })
+        except SetupError as create_error:
+            dns = recover_created_result(
+                token, dns_list_path,
+                lambda item: item.get("name", "").lower() == hostname and item.get("type") == "CNAME" and item.get("content") == dns_content,
+                "DNS record", create_error,
+            )
         if not isinstance(dns, dict) or not dns.get("id"):
-            raise SetupError("Cloudflare did not return the created DNS record identifier.")
+            dns = recover_created_result(
+                token, dns_list_path,
+                lambda item: item.get("name", "").lower() == hostname and item.get("type") == "CNAME" and item.get("content") == dns_content,
+                "DNS record", SetupError("Cloudflare did not return the DNS record identifier."),
+            )
         created["dns_record_id"] = dns["id"]
         save_state(account_id, zone_id, hostname, created)
         tunnel_token = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token")
