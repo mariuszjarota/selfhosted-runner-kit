@@ -596,6 +596,11 @@ def rotate() -> None:
         if stopped.returncode:
             raise SetupError("The new token was saved, but the old connector could not be stopped.")
         delete_cloudflare_resource(token, tunnel_path + "/connections")
+    except KeyboardInterrupt:
+        if token_installed:
+            run(["systemctl", "stop", SERVICE], check=False)
+        token = ""
+        raise
     except Exception as exc:
         if token_installed:
             stop_retry = run(["systemctl", "stop", SERVICE], check=False)
