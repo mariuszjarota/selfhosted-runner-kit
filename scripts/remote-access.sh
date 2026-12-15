@@ -80,6 +80,7 @@ cmd_status() {
 cmd_rotate() {
   require_root
   [[ -f "$CONFIG_DIR/state.json" && -f "$CREDENTIAL_FILE" && -f "$SERVICE_FILE" ]] || die "A complete managed tunnel installation is required."
+  [[ -x /usr/bin/cloudflared ]] || die "The package-managed cloudflared binary is missing; reinstall it before rotating the token."
   [[ -t 0 ]] || die "Run token rotation interactively so the Cloudflare API token is never echoed."
   python3 "$DIR/scripts/remote_access.py" rotate
 }
