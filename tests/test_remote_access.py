@@ -692,13 +692,12 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
     installer = (ROOT / "scripts" / "install.sh").read_text()
     wrapper = (ROOT / "scripts" / "remote-access.sh").read_text()
     docs = (ROOT / "docs" / "REMOTE_ACCESS.md").read_text()
-    python_script = "scripts/remote_access.py"
 
     # The installer and documentation must expose the shell wrapper, never
     # tell an operator to execute the Python module through Bash.
     assert "bash \"$DIR/scripts/remote-access.sh\" install" in installer
     assert "sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh install" in docs
-    assert not re.search(r"\\bbash\\s+(?:\\S*/)?remote_access\\.py\\b", installer + wrapper + docs)
+    assert not re.search(r"\bbash\s+(?:\S*/)?remote_access\.py\b", installer + wrapper + docs)
 
     # Every wrapper path that delegates to the Python CLI must name python3.
     delegated = [
@@ -707,5 +706,5 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
         if "remote_access.py" in line
     ]
     assert len(delegated) == 3
-    assert all(re.match(r"python3\\s+", line) for line in delegated)
-    assert all(not re.search(r"\\bbash\\s+.*remote_access\\.py", line) for line in delegated)
+    assert all(re.match(r"python3\s+", line) for line in delegated)
+    assert all(not re.search(r"\bbash\s+.*remote_access\.py", line) for line in delegated)
