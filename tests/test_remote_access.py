@@ -202,6 +202,38 @@ def test_ensure_panel_ready_reports_compose_start_failure_and_diagnostics(monkey
     assert not any(command[0] == "curl" for command in commands)
 
 
+def test_ensure_panel_ready_includes_health_endpoint_error_body(monkeypatch, tmp_path):
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        if command[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "curl":
+            return subprocess.CompletedProcess(
+                command, 22, "Docker unavailable: Cannot connect to the Docker daemon", "HTTP 503"
+            )
+        if command[0:3] == ["docker", "compose", "ps"]:
+            return subprocess.CompletedProcess(command, 0, "panel running (unhealthy)", "")
+        if command[0:3] == ["docker", "compose", "logs"]:
+            return subprocess.CompletedProcess(command, 0, "startup log", "")
+        raise AssertionError(f"Unexpected command: {command}")
+
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(remote_access, "run", fake_run)
+
+    try:
+        remote_access.ensure_panel_ready(timeout_seconds=0)
+    except remote_access.SetupError as exc:
+        assert "Docker unavailable: Cannot connect to the Docker daemon" in str(exc)
+        assert "panel running (unhealthy)" in str(exc)
+    else:
+        raise AssertionError("An unhealthy Docker-backed health endpoint was accepted")
+
+    curl_command = next(command for command in commands if command[0] == "curl")
+    assert "--fail-with-body" in curl_command
+
+
 def test_panel_startup_diagnostics_redact_secrets(monkeypatch, tmp_path):
     outputs = iter([
         subprocess.CompletedProcess([], 0, '{"State":"running"}', ""),
