@@ -366,3 +366,38 @@ def test_uncertain_create_reconciliation_waits_for_resource_visibility(monkeypat
     )
     assert result["id"] == "resource-1"
     assert calls == ["GET", "GET", "GET"]
+
+
+def test_setup_refuses_incomplete_dns_lookup_before_creating_resources(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    answers = iter(["example.com", "runners.example.com", "admin@example.com"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+
+    def incomplete_api(_token, method, path, _payload=None):
+        calls.append((method, path))
+        if path.startswith("/zones?"):
+            return [{"name": "example.com", "id": "zone-1", "account": {"id": "account-1"}}]
+        if path.endswith("/access/identity_providers?per_page=100"):
+            return [{"id": "idp-1"}]
+        if path.endswith("/dns_records?name=runners.example.com&per_page=100"):
+            return None
+        return []
+
+    monkeypatch.setattr(remote_access, "api_request", incomplete_api)
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\n")
+    try:
+        remote_access.provision()
+    except remote_access.SetupError as exc:
+        assert "incomplete DNS lookup" in str(exc)
+    else:
+        raise AssertionError("Setup continued after an incomplete DNS lookup")
+    assert not any(method == "POST" for method, _path in calls)
