@@ -729,3 +729,35 @@ def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
     ]
     assert len(delegated) == 3
     assert all(re.match(r"python3\s+", line) for line in delegated)
+
+
+
+def test_remote_access_python_entrypoint_is_safe_when_invoked_by_bash():
+    """Legacy Bash invocations must re-exec Python instead of parsing Python as shell."""
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "remote_access.py"), "--help"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Usage: remote_access.py [py] install|setup|rotate|remove" in result.stdout
+    assert "command not found" not in result.stderr
+    assert "syntax error" not in result.stderr
+
+
+def test_remote_access_cli_normalizes_legacy_install_aliases(monkeypatch):
+    calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "LOCK_FILE", Path("/tmp/runner-kit-test-remote-access.lock"))
+    monkeypatch.setattr(remote_access.fcntl, "flock", lambda *_args: None)
+    monkeypatch.setattr(remote_access.os, "open", lambda *_args, **_kwargs: 123)
+    monkeypatch.setattr(remote_access.os, "close", lambda *_args: None)
+    monkeypatch.setattr(remote_access, "provision", lambda: calls.append("setup"))
+    monkeypatch.setattr(remote_access.sys, "argv", ["remote_access.py", "install"])
+    assert remote_access.main() == 0
+    monkeypatch.setattr(remote_access.sys, "argv", ["remote_access.py", "py", "install"])
+    assert remote_access.main() == 0
+    assert calls == ["setup", "setup"]
