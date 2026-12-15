@@ -530,7 +530,7 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
     assert ("public-check", "runners.example.com") in actions
 
 
-def test_rotate_leaves_connector_stopped_when_new_token_cannot_be_retrieved(tmp_path, monkeypatch):
+def test_rotate_keeps_existing_connector_when_new_token_cannot_be_retrieved(tmp_path, monkeypatch):
     actions = []
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
     monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
@@ -563,4 +563,5 @@ def test_rotate_leaves_connector_stopped_when_new_token_cannot_be_retrieved(tmp_
     else:
         raise AssertionError("Rotation succeeded without retrieving a new token")
     assert remote_access.TOKEN_FILE.read_text() == "eyJ-old-tunnel-token"
+    assert not any(command[:2] == ["systemctl", "stop"] for command in actions)
     assert not any(command[:2] == ["systemctl", "start"] for command in actions)
