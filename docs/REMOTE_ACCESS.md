@@ -56,7 +56,7 @@ The wizard derives the account and zone IDs from the active zone and then automa
 - writes the tunnel token and integration metadata under /etc/cloudflared/selfhosted-runner-kit with root-only permissions;
 - installs and enables the systemd service, waits for a healthy tunnel, and verifies that the public HTTPS hostname redirects unauthenticated requests to the Cloudflare Access login flow.
 
-The installer switches COOKIE_SECURE=true and recreates the panel before provisioning. If provisioning fails, it restores the previous .env and panel configuration. Existing DNS records are never overwritten. Newly created Cloudflare resources are rolled back when a later setup step fails; if Cloudflare itself rejects rollback, the error names the resource that needs manual cleanup.
+The wizard switches COOKIE_SECURE=true and recreates the panel under the setup lock, waits for the local health endpoint, and verifies that the running panel container actually has COOKIE_SECURE=true before provisioning Cloudflare resources. If provisioning fails, it restores the previous .env and panel configuration. Existing DNS records are never overwritten. Newly created Cloudflare resources are rolled back when a later setup step fails; if Cloudflare itself rejects rollback, the error names the resource that needs manual cleanup.
 
 If you choose n, the installation remains local-only. To launch the same wizard later:
 
