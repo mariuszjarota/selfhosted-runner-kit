@@ -136,6 +136,9 @@ def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_
     assert "api-token-never-persisted" not in remote_access.STATE_FILE.read_text()
     assert any(call[0] == "PUT" and call[1].endswith("/configurations") for call in calls if len(call) == 3)
     assert any(call[0] == "POST" and call[1].endswith("/access/apps") for call in calls if len(call) == 3)
+    access_index = next(i for i, call in enumerate(calls) if len(call) == 3 and call[0] == "POST" and call[1].endswith("/access/apps"))
+    dns_index = next(i for i, call in enumerate(calls) if len(call) == 3 and call[0] == "POST" and call[1].endswith("/dns_records"))
+    assert access_index < dns_index
 
 
 def test_setup_refuses_insecure_cookie_configuration(tmp_path, monkeypatch):
