@@ -1,152 +1,131 @@
 # Remote administration with Cloudflare Tunnel
 
-Cloudflare Tunnel is an **opt-in** remote-access method. Existing installations remain local-only and keep the panel bound to `127.0.0.1:8080`. The tunnel creates an outbound connection; it does not require opening inbound ports on the server.
+Runner Kit can automatically provision a Cloudflare Tunnel, public hostname, DNS record, and Cloudflare Access application. Remote access is opt-in. A normal installation remains bound to 127.0.0.1:8080 and does not open inbound firewall ports.
 
-> **High-impact service warning:** this panel controls Docker through the host Docker socket. Access to the panel is effectively host-root access. Use a dedicated, patched server and grant access only to trusted administrators.
+> **High-impact service warning:** the panel controls Docker through the host Docker socket. Access to the panel is effectively host-root access. Use a dedicated, patched server and grant access only to trusted administrators.
 
-## Security model
+## What the wizard configures
 
 The supported traffic path is:
 
-```text
-Administrator browser
-  -> HTTPS hostname on Cloudflare
-  -> Cloudflare Access application + allow policy
-  -> Cloudflare Tunnel
-  -> http://127.0.0.1:8080 (panel login + optional TOTP)
-  -> Docker socket (inside the panel container only)
-```
+    Administrator browser
+      -> HTTPS hostname on Cloudflare
+      -> Cloudflare Access identity policy + MFA
+      -> Cloudflare Tunnel (outbound connector)
+      -> http://127.0.0.1:8080 (panel login + optional panel TOTP)
+      -> Docker socket (inside the panel container only)
 
-Only the management panel origin is routed. Do not create public hostnames/routes for Docker TCP (2375/2376), SSH, runner services, SQLite, or container health endpoints. Do not change the Compose port binding to `0.0.0.0`.
+The wizard creates only one ingress rule for the supplied hostname and a terminal http_status:404 fallback. It creates a proxied CNAME to the tunnel, then creates a Cloudflare Access self-hosted application with an exact-email allow policy. The application requires Cloudflare MFA (TOTP or security key) and keeps the Runner Kit password login in place. It does not expose Docker TCP, runner ports, SSH, SQLite, or the container health endpoint.
 
-Cloudflare Access is mandatory for this deployment method. The application's own master-password login remains enabled and must still be used. Enable TOTP in the panel. Configure an Access allow policy that restricts the hostname to named administrator identities (for example, your organization email domain or an explicit identity allowlist) and require MFA where your identity provider supports it. A tunnel alone is not an authentication policy.
+## Prerequisites
 
-## 1. Prepare Cloudflare
+- Debian 12 or Ubuntu 22.04/24.04 with root/sudo access, systemd, Docker Compose, and outbound HTTPS.
+- An active Cloudflare zone for the domain you want to use.
+- At least one configured Cloudflare Access identity provider. One-time PIN is suitable for a small administrator allowlist; an organization IdP is also supported.
+- A Cloudflare API token scoped to the one account and zone. Create it in Cloudflare Dashboard → My Profile → API Tokens → Create Token → Custom token with:
 
-You need a Cloudflare account, a domain whose authoritative DNS zone is active in that account, and an administrator identity provider configured for Cloudflare Access.
+| Scope | Permission |
+|---|---|
+| Account | Cloudflare Tunnel — Edit |
+| Account | Access: Apps and Policies — Edit |
+| Account | Access: Organizations, Identity Providers, and Groups — Read |
+| Zone (only the selected zone) | Zone — Read |
+| Zone (only the selected zone) | DNS — Edit |
 
-1. Sign in to the Cloudflare dashboard and select your account.
-2. Open **Networks → Tunnels** (the menu may appear as **Zero Trust → Networks → Tunnels**).
-3. Select **Create a tunnel**, choose **Cloudflared**, and give it a recognizable name such as `runner-kit`.
-4. Select the Linux server environment only to display the token-based installation instructions. Do not copy or run the suggested service command on the server; the project installer handles the systemd service.
-5. Copy the tunnel token. Treat it as a password: anyone holding it may connect a connector to your tunnel.
-6. In the tunnel's **Public Hostnames** configuration, add one hostname, for example `runners.example.com`. Set the service type to HTTP and the origin URL to `http://127.0.0.1:8080`. Save the remotely managed tunnel configuration in Cloudflare. Do not add a wildcard or any additional origin routes.
+Do not use the Global API Key. The wizard needs these permissions to create and verify the tunnel, create the Access application/policy, find the zone, and manage its single CNAME record. The API token is entered with terminal echo disabled, used only in process memory, and never written to disk or passed as a command-line argument.
 
-Cloudflare's UI and menu wording can change. Follow the current Cloudflare dashboard labels for creating a Cloudflared tunnel and adding a public hostname.
+## Enable during installation
 
-## 2. Create the Cloudflare Access policy before enabling remote access
+Run the normal installer:
 
-1. Open **Zero Trust → Access → Applications**.
-2. Add a **Self-hosted** application for the exact hostname configured above.
-3. Add an **Allow** policy for the administrator identities who may control this server. Do not use an unrestricted `Everyone` policy.
-4. Require your identity provider's MFA, if available.
-5. Save the application and policy. Confirm that an unauthenticated browser is denied by Access before continuing.
+    sudo bash scripts/install.sh
 
-Do not rely only on an obscure hostname, the tunnel token, or the application's password. Access policy and the application login are both required.
+At the end, answer y to “Enable guided Cloudflare Tunnel remote access now?” The wizard then asks for:
 
-## 3. Enable secure session cookies before starting the tunnel
+1. The Cloudflare zone, such as example.com.
+2. The public hostname, such as runners.example.com (it must belong to that zone).
+3. The exact administrator email address to allow through Cloudflare Access.
+4. The scoped Cloudflare API token (input is hidden).
 
-The public browser connection uses HTTPS at Cloudflare. Set `COOKIE_SECURE=true` in `/opt/selfhosted-runner-kit/.env` and recreate the panel before installing the connector. The origin connection from `cloudflared` to the panel remains HTTP over loopback only:
+The wizard derives the account and zone IDs from the active zone and then automatically:
 
-```bash
-sudo sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' /opt/selfhosted-runner-kit/.env
-cd /opt/selfhosted-runner-kit
-sudo docker compose up -d --force-recreate panel
-```
+- verifies that an Access identity provider exists and that the hostname has no conflicting DNS record or Access application;
+- creates a remotely managed Cloudflare Tunnel and configures its only ingress to http://127.0.0.1:8080;
+- creates the proxied DNS CNAME and the Access application with an exact-email allow policy and MFA enabled;
+- installs cloudflared from Cloudflare's signed APT repository;
+- writes the tunnel token and integration metadata under /etc/cloudflared with root-only permissions;
+- installs and enables the systemd service, waits for a healthy tunnel, and verifies that the public HTTPS hostname redirects unauthenticated requests to the Cloudflare Access login flow.
 
-The installation command also checks the effective `.env` setting and refuses to continue when `COOKIE_SECURE=true` is missing.
+The installer switches COOKIE_SECURE=true and recreates the panel before provisioning. If provisioning fails, it restores the previous .env and panel configuration. Existing DNS records are never overwritten. Newly created Cloudflare resources are rolled back when a later setup step fails; if Cloudflare itself rejects rollback, the error names the resource that needs manual cleanup.
 
-## 4. Install and start the connector
+If you choose n, the installation remains local-only. To launch the same wizard later:
 
-From the installed project directory on the server:
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh install
 
-```bash
-cd /opt/selfhosted-runner-kit
-sudo bash scripts/remote-access.sh install
-```
+## Verification
 
-The script verifies that the panel health endpoint is available on loopback, installs `cloudflared` from Cloudflare's signed APT repository when needed, and prompts for the tunnel token with terminal echo disabled. It asks you to confirm that the Cloudflare Access application is active and blocks unauthenticated access. The token is stored in `/etc/cloudflared/tunnel.token`, owned by root with mode `0600`; the directory is mode `0700`. The token is not written to the repository, shell history, unit file, or service logs.
+The wizard's automated checks establish that the Cloudflare API accepted the configuration, the tunnel reports healthy, TLS validation succeeds, and an unauthenticated request is sent to the Cloudflare Access login endpoint. This does not authenticate as your administrator or prove a request from a separate physical network; complete the following browser checks before relying on remote access:
 
-The script creates a systemd service that starts at boot and restarts after failures. It uses the remotely managed tunnel configuration saved in Cloudflare; no local `config.yml` is created. It does not open firewall ports, alter Compose networking, or create Cloudflare DNS/Access policies. The installed `cloudflared` package receives security updates through normal APT upgrades.
+1. From a device outside the server's LAN, open https://YOUR_HOSTNAME.
+2. Confirm Cloudflare Access prompts for identity authentication and MFA.
+3. Confirm the configured administrator email is allowed and an unlisted identity is denied.
+4. After Access, confirm the Runner Kit sign-in page appears. Sign in with the panel master password and verify panel TOTP if enabled.
+5. In browser developer tools, confirm the session cookie is Secure, HttpOnly, and SameSite=Strict.
+6. On the host, run sudo ss -lntup and confirm there is no public listener on 8080, 2375, or 2376. The Compose mapping must remain 127.0.0.1:8080:8080.
+7. In Cloudflare Tunnels, confirm only the intended hostname is routed to http://127.0.0.1:8080 and the Access application has the expected exact-email allow policy and MFA settings.
 
-## 5. Verify the deployment
+Do not consider the deployment production-ready until both an authorized and an unauthorized identity have been tested from outside the LAN. Do not solve connectivity problems by binding the panel to all interfaces or exposing Docker TCP.
 
-Run the following checks on the host:
+## Manage the connector
 
-```bash
-sudo bash scripts/remote-access.sh status
-sudo systemctl is-enabled selfhosted-runner-kit-tunnel
-sudo systemctl is-active selfhosted-runner-kit-tunnel
-curl -fsS http://127.0.0.1:8080/healthz
-sudo docker compose -f /opt/selfhosted-runner-kit/compose.yaml ps
-sudo ss -lntup
-```
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh status
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh start
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh stop
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh restart
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh logs
+    sudo systemctl status selfhosted-runner-kit-tunnel
+    sudo journalctl -u selfhosted-runner-kit-tunnel -f
 
-From a private/incognito browser session:
+Stop halts the connector until it is started again; the service remains enabled at boot. To disable automatic startup, run sudo systemctl disable --now selfhosted-runner-kit-tunnel.
 
-- Opening the hostname must first show the Cloudflare Access identity challenge.
-- An identity not allowed by the policy must be denied.
-- An allowed administrator must pass Access and then see the Runner Kit sign-in page.
-- Sign in using the panel master password and verify TOTP if enabled.
-- Confirm the browser uses HTTPS and session cookies are Secure, HttpOnly and SameSite.
-- Confirm only the intended panel hostname exists in tunnel Public Hostnames.
-- Confirm the host does not listen on public TCP ports 8080, 2375 or 2376. The panel remains mapped to `127.0.0.1:8080`.
+## Rotate a tunnel token
 
-Do not consider the deployment complete until every check above passes. Do not try to solve connectivity problems by binding the panel to all interfaces or exposing Docker TCP.
+1. In Cloudflare Dashboard → Networks → Tunnels, select the Runner Kit tunnel and rotate its token. If the token may be compromised, disconnect existing replicas as part of the Cloudflare rotation.
+2. On the server, run sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh rotate.
+3. Paste the new token twice at the hidden prompts. The script replaces the root-only token file and restarts the connector.
+4. Confirm the tunnel returns to healthy and test the public hostname. Do not revoke the previous token until the new connector is healthy, unless the old token was compromised (in that case prioritize revocation and accept temporary downtime).
 
+Never paste tokens into issues, chat, shell command arguments, or terminal transcripts.
 
-## 6. Manage the tunnel
+## Remove remote access
 
-```bash
-sudo bash scripts/remote-access.sh status
-sudo bash scripts/remote-access.sh start
-sudo bash scripts/remote-access.sh stop
-sudo bash scripts/remote-access.sh restart
-sudo bash scripts/remote-access.sh logs
-```
+To delete the Cloudflare Access application, DNS record, tunnel, local systemd service, and local credentials together:
 
-The service is also managed by systemd:
+    sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove
 
-```bash
-sudo systemctl status selfhosted-runner-kit-tunnel
-sudo journalctl -u selfhosted-runner-kit-tunnel -f
-```
+The command asks for a scoped Cloudflare API token with the same permissions used during setup. It removes only the resources recorded in the root-owned Runner Kit state file. If any Cloudflare deletion fails, it retains local state and credentials so cleanup can be retried. The panel and its database remain installed and locally accessible.
 
-## 7. Rotate a leaked or expiring token
+To stop remote access temporarily without deleting Cloudflare resources, use stop or disable the systemd service. Do not delete /etc/cloudflared/selfhosted-runner-kit.json manually; it identifies the exact Cloudflare resources owned by this integration.
 
-1. In Cloudflare, open the tunnel and rotate/regenerate its connector token using the current dashboard action.
-2. On the server, run `sudo bash scripts/remote-access.sh rotate` and paste the new token twice at the hidden prompts. The script updates the root-only token file and restarts the connector.
-3. Verify that the connector becomes healthy in Cloudflare and that the hostname still works through Access.
-4. Only then revoke the old token in Cloudflare if it was not invalidated by rotation.
+### Upgrade from the earlier token-only integration
 
-If a token may have been exposed, rotate it immediately and inspect the tunnel's connector activity. Never paste tokens into issues, chat, shell command arguments, or terminal transcripts.
+The earlier PR #4 implementation stored only a tunnel token and did not retain Cloudflare resource IDs. To replace it safely, run sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove once to remove the legacy local connector, then delete that old tunnel, public-hostname route, DNS record and Access application in the Cloudflare dashboard. The legacy cleanup deliberately does not guess which Cloudflare objects belong to the server. After that, run the new install wizard. Existing local-only installations need no migration.
 
-## 8. Troubleshoot
+## Troubleshooting
 
-- **Service fails immediately:** run `sudo bash scripts/remote-access.sh logs`; confirm the token file exists and has owner/mode `root:root 600`.
-- **Origin is unavailable:** check `docker compose ps` and `curl -fsS http://127.0.0.1:8080/healthz`.
-- **Cloudflare reports no connector:** check outbound DNS and HTTPS connectivity, service status, and token validity.
-- **Access denies an administrator:** verify the identity provider, exact hostname, application session, allow policy, and MFA requirements.
-- **Login succeeds but the session is lost:** confirm `COOKIE_SECURE=true` and that the browser uses HTTPS.
-- **Bad gateway:** verify the public-hostname service points to `http://127.0.0.1:8080`, not the container IP or Docker socket.
+- **Zone cannot be found:** verify the zone is active in the selected Cloudflare account and the token has Zone Read for that zone.
+- **Access identity provider missing:** configure an Access identity provider (One-time PIN or your organization IdP) before running the wizard.
+- **Permission denied:** recreate the API token with the exact account and zone scopes above. Do not broaden it to a Global API Key.
+- **Hostname already exists:** choose a different hostname or deliberately remove the existing DNS record/Access app yourself. The wizard never overwrites unrelated resources.
+- **Panel origin is unhealthy:** run cd /opt/selfhosted-runner-kit && sudo docker compose ps and curl -fsS http://127.0.0.1:8080/healthz.
+- **Tunnel is not healthy:** inspect sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh logs, outbound DNS/HTTPS, and Cloudflare's connector status.
+- **Public HTTPS check fails:** wait for DNS propagation, verify the Cloudflare hostname route, and confirm the Access application protects the exact hostname.
+- **Browser loops at login:** verify the Access identity provider, allowed email, MFA configuration, and COOKIE_SECURE=true.
+- **Bad gateway:** verify the tunnel route points to http://127.0.0.1:8080; never use a Docker socket path or container control endpoint as an origin.
 
-Do not solve connectivity problems by binding the panel to all interfaces or exposing Docker TCP.
+## Security boundaries
 
-## 9. Disable or remove remote access
-
-To stop remote access while retaining the local panel:
-
-```bash
-sudo bash scripts/remote-access.sh stop
-sudo systemctl disable selfhosted-runner-kit-tunnel
-```
-
-To remove the local connector service and credential:
-
-```bash
-sudo bash scripts/remote-access.sh remove
-```
-
-Then, in Cloudflare, delete the tunnel's public hostname route and Access application, and delete the tunnel itself when no longer needed. Revoke its token. Removal on the server does not delete Cloudflare resources. The panel and its data remain installed and locally accessible.
-
-To return to local-only use, you may set `COOKIE_SECURE=false` only when accessing the panel exclusively through localhost/SSH and no HTTPS reverse proxy is in use. Do not weaken cookies while a public hostname remains available.
+- The public hostname is protected by Cloudflare Access and the panel's own authentication. Cloudflare Access is an additional perimeter control, not a replacement for the Runner Kit password.
+- Tunnel token and state files are root-owned and mode 0600; /etc/cloudflared is root-owned and mode 0700. The Cloudflare API token is not persisted.
+- The panel remains loopback-bound. No inbound firewall ports are opened, and the tunnel routes only the panel origin.
+- Cloudflare resources are removed only when their IDs are present in the integration's root-owned state file. Existing user DNS records and unrelated Access applications are not changed.
