@@ -21,9 +21,10 @@ import uuid
 from pathlib import Path
 
 API = "https://api.cloudflare.com/client/v4"
-CONFIG_DIR = Path("/etc/cloudflared")
+CONFIG_DIR = Path("/etc/cloudflared/selfhosted-runner-kit")
 TOKEN_FILE = CONFIG_DIR / "tunnel.token"
-STATE_FILE = CONFIG_DIR / "selfhosted-runner-kit.json"
+STATE_FILE = CONFIG_DIR / "state.json"
+LEGACY_TOKEN_FILE = Path("/etc/cloudflared/tunnel.token")
 SERVICE_FILE = Path("/etc/systemd/system/selfhosted-runner-kit-tunnel.service")
 SERVICE = "selfhosted-runner-kit-tunnel"
 LOCK_FILE = Path("/run/lock/selfhosted-runner-kit-remote-access.lock")
@@ -321,7 +322,7 @@ def provision() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo: sudo bash scripts/remote-access.sh install")
     require_interactive()
-    if STATE_FILE.exists() or SERVICE_FILE.exists() or TOKEN_FILE.exists():
+    if STATE_FILE.exists() or SERVICE_FILE.exists() or TOKEN_FILE.exists() or LEGACY_TOKEN_FILE.exists():
         raise SetupError("A Runner Kit tunnel or unmanaged tunnel credential is already present. Use status or remove before provisioning again.")
     env_file = PANEL_DIR / ".env"
     if not env_file.is_file():
@@ -538,11 +539,12 @@ def remove() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo.")
     if not STATE_FILE.exists():
-        if SERVICE_FILE.exists() or TOKEN_FILE.exists():
+        if SERVICE_FILE.exists() or TOKEN_FILE.exists() or LEGACY_TOKEN_FILE.exists():
             keep_secure_cookie = sys.stdin.isatty() and sys.stdout.isatty() and input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
             run(["systemctl", "disable", "--now", SERVICE], check=False)
             SERVICE_FILE.unlink(missing_ok=True)
             TOKEN_FILE.unlink(missing_ok=True)
+            LEGACY_TOKEN_FILE.unlink(missing_ok=True)
             try:
                 CONFIG_DIR.rmdir()
             except OSError:
