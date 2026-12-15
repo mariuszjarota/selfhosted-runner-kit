@@ -197,6 +197,8 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
     assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created") in calls
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.STATE_FILE.exists()
+    assert "COOKIE_SECURE=false" in (remote_access.PANEL_DIR / ".env").read_text()
+    assert "OTHER=value" in (remote_access.PANEL_DIR / ".env").read_text()
 
 
 def test_setup_requires_existing_access_identity_provider(tmp_path, monkeypatch):
@@ -237,8 +239,13 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
+    monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
     monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
     monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "")
+    remote_access.PANEL_DIR.mkdir()
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\\nOTHER=value\\n")
     remote_access.CONFIG_DIR.mkdir()
     remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
@@ -265,6 +272,7 @@ def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_loca
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
     monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     remote_access.CONFIG_DIR.mkdir()
     remote_access.TOKEN_FILE.write_text("legacy-secret-token")
     remote_access.SERVICE_FILE.parent.mkdir()
