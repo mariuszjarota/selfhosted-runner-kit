@@ -412,3 +412,37 @@ def test_setup_refuses_incomplete_dns_lookup_before_creating_resources(tmp_path,
     else:
         raise AssertionError("Setup continued after an incomplete DNS lookup")
     assert not any(method == "POST" for method, _path in calls)
+
+
+def test_remove_keeps_access_policy_if_dns_deletion_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    remote_access.CONFIG_DIR.mkdir()
+    remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
+    remote_access.STATE_FILE.write_text(json.dumps({
+        "managed_by": "selfhosted-runner-kit", "account_id": "account-1", "zone_id": "zone-1",
+        "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "dns_record_id": "dns-1", "access_app_id": "app-1",
+    }))
+    deleted = []
+
+    def fail_dns(_token, method, path, _payload=None):
+        deleted.append((method, path))
+        raise remote_access.SetupError("DNS deletion denied")
+
+    monkeypatch.setattr(remote_access, "api_request", fail_dns)
+    try:
+        remote_access.remove()
+    except remote_access.SetupError as exc:
+        assert "DNS deletion denied" in str(exc)
+    else:
+        raise AssertionError("Removal continued after DNS deletion failed")
+    assert deleted == [("DELETE", "/zones/zone-1/dns_records/dns-1")]
+    assert remote_access.STATE_FILE.exists()
+    assert remote_access.TOKEN_FILE.exists()
