@@ -146,8 +146,8 @@ def api_request(token: str, method: str, path: str, payload: dict | None = None)
     return result.get("result")
 
 
-def run(command: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(command, check=False, capture_output=True, text=True)
+def run(command: list[str], *, check: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    result = subprocess.run(command, cwd=cwd, check=False, capture_output=True, text=True)
     if check and result.returncode:
         detail = (result.stderr or result.stdout).strip().splitlines()
         raise SetupError(f"Command failed: {command[0]} (exit {result.returncode}). " + (detail[-1] if detail else ""))
@@ -185,6 +185,45 @@ WantedBy=multi-user.target
     os.chown(SERVICE_FILE, 0, 0)
     os.chmod(SERVICE_FILE, 0o644)
     run(["systemctl", "daemon-reload"])
+
+
+def set_panel_cookie_secure(enabled: bool) -> None:
+    env_file = PANEL_DIR / ".env"
+    if not env_file.is_file():
+        print("WARNING: panel .env was not found; COOKIE_SECURE was not changed.", file=sys.stderr)
+        return
+    lines = env_file.read_text(encoding="utf-8").splitlines()
+    value = "true" if enabled else "false"
+    updated = []
+    found = False
+    for line in lines:
+        if line.startswith("COOKIE_SECURE="):
+            if not found:
+                updated.append(f"COOKIE_SECURE={value}")
+                found = True
+        else:
+            updated.append(line)
+    if not found:
+        updated.append(f"COOKIE_SECURE={value}")
+    fd, temp_name = tempfile.mkstemp(prefix=".runner-kit-env-", dir=PANEL_DIR)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("\\n".join(updated) + "\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, env_file)
+        os.chown(env_file, 0, 0)
+        os.chmod(env_file, 0o600)
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+        raise
+    result = run(["docker", "compose", "up", "-d", "--force-recreate", "panel"], check=False, cwd=PANEL_DIR)
+    if result.returncode:
+        print("WARNING: COOKIE_SECURE was updated, but the panel did not restart. Run docker compose up -d --force-recreate panel in /opt/selfhosted-runner-kit.", file=sys.stderr)
 
 
 def verify_public_access(hostname: str) -> None:
@@ -345,6 +384,7 @@ def remove() -> None:
         raise SetupError("Run with sudo.")
     if not STATE_FILE.exists():
         if SERVICE_FILE.exists() or TOKEN_FILE.exists():
+            keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
             run(["systemctl", "disable", "--now", SERVICE], check=False)
             SERVICE_FILE.unlink(missing_ok=True)
             TOKEN_FILE.unlink(missing_ok=True)
@@ -353,6 +393,8 @@ def remove() -> None:
             except OSError:
                 pass
             run(["systemctl", "daemon-reload"])
+            if not keep_secure_cookie:
+                set_panel_cookie_secure(False)
             print("Legacy local tunnel connector removed. This older installation did not save Cloudflare resource IDs; delete its tunnel, hostname route, DNS record and Access app in Cloudflare before reusing that hostname.")
             return
         raise SetupError("No managed Cloudflare Tunnel state was found.")
@@ -362,6 +404,7 @@ def remove() -> None:
     token = getpass.getpass("Cloudflare API token with Tunnel, Access Apps/Policies and DNS edit permissions (input hidden): ").strip()
     if not token:
         raise SetupError("Cloudflare API token is required to remove provider resources safely.")
+    keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
     errors = []
     for path in (
         f"/accounts/{state['account_id']}/access/apps/{state['access_app_id']}",
@@ -385,6 +428,8 @@ def remove() -> None:
     except OSError:
         pass
     run(["systemctl", "daemon-reload"])
+    if not keep_secure_cookie:
+        set_panel_cookie_secure(False)
     print("Cloudflare Access application, DNS record, tunnel, local service and local credentials removed.")
 
 
