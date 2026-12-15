@@ -15,7 +15,7 @@ The supported traffic path is:
       -> http://127.0.0.1:8080 (panel login + optional panel TOTP)
       -> Docker socket (inside the panel container only)
 
-The wizard creates only one ingress rule for the supplied hostname and a terminal http_status:404 fallback. It creates a proxied CNAME to the tunnel, then creates a Cloudflare Access self-hosted application with an exact-email allow policy. The application requires Cloudflare MFA (TOTP or security key) and keeps the Runner Kit password login in place. It does not expose Docker TCP, runner ports, SSH, SQLite, or the container health endpoint.
+The wizard creates only one ingress rule for the supplied hostname and a terminal http_status:404 fallback. It creates the Cloudflare Access self-hosted application with an exact-email allow policy before publishing the proxied CNAME, so an incomplete setup never routes a public hostname to the panel without Access protection. The application requires Cloudflare MFA (TOTP or security key) and keeps the Runner Kit password login in place. It does not expose Docker TCP, runner ports, SSH, SQLite, or the container health endpoint.
 
 ## Prerequisites
 
@@ -51,7 +51,7 @@ The wizard derives the account and zone IDs from the active zone and then automa
 
 - verifies that an Access identity provider exists and that the hostname has no conflicting DNS record or Access application;
 - creates a remotely managed Cloudflare Tunnel and configures its only ingress to http://127.0.0.1:8080;
-- creates the proxied DNS CNAME and the Access application with an exact-email allow policy and MFA enabled;
+- creates the Access application with an exact-email allow policy and MFA enabled, then publishes the proxied DNS CNAME only after the policy exists;
 - installs cloudflared from Cloudflare's signed APT repository;
 - writes the tunnel token and integration metadata under /etc/cloudflared with root-only permissions;
 - installs and enables the systemd service, waits for a healthy tunnel, and verifies that the public HTTPS hostname redirects unauthenticated requests to the Cloudflare Access login flow.
