@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import fcntl
+import base64
 import getpass
 import json
 import os
@@ -164,7 +165,7 @@ def api_request(token: str, method: str, path: str, payload: dict | None = None)
             "User-Agent": "selfhosted-runner-kit/remote-access",
         },
     )
-    retry_safe = method.upper() in {"GET", "HEAD", "PUT", "DELETE"}
+    retry_safe = method.upper() in {"GET", "HEAD", "PUT", "PATCH", "DELETE"}
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -545,6 +546,59 @@ def provision() -> None:
         tunnel_token = "" if "tunnel_token" in locals() else ""
 
 
+def rotate() -> None:
+    if os.geteuid() != 0:
+        raise SetupError("Run with sudo.")
+    require_interactive()
+    if not STATE_FILE.is_file() or not TOKEN_FILE.is_file() or not SERVICE_FILE.is_file():
+        raise SetupError("A complete managed tunnel installation is required before token rotation.")
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    if state.get("managed_by") != "selfhosted-runner-kit" or not state.get("tunnel_id") or not state.get("account_id"):
+        raise SetupError("The saved tunnel state is incomplete or unrecognized; refusing token rotation.")
+    token = get_secret("Cloudflare API token with Cloudflare Tunnel Edit permission (input hidden): ").strip()
+    if not token or any(character.isspace() for character in token):
+        raise SetupError("Cloudflare API token is empty or contains whitespace.")
+
+    stopped = run(["systemctl", "stop", SERVICE], check=False)
+    if stopped.returncode:
+        token = ""
+        raise SetupError("Could not stop the local tunnel service; the token was not rotated.")
+
+    new_secret = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    tunnel_path = f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}"
+    try:
+        api_request(token, "PATCH", tunnel_path, {"tunnel_secret": new_secret})
+        delete_cloudflare_resource(token, tunnel_path + "/connections")
+        new_token = api_request(token, "GET", tunnel_path + "/token")
+        if not isinstance(new_token, str) or not new_token.startswith("eyJ") or any(character.isspace() for character in new_token):
+            raise SetupError("Cloudflare returned an invalid token after rotation. The connector remains stopped; rerun rotate to recover.")
+        atomic_secret(TOKEN_FILE, new_token)
+    except Exception as exc:
+        token = ""
+        raise SetupError(
+            "Tunnel token rotation did not complete. The connector was left stopped to avoid reconnecting with a possibly revoked token. "
+            "Rerun the rotate command with a valid Cloudflare Tunnel Edit token. "
+            f"Details: {exc}"
+        ) from None
+
+    token = ""
+    run(["systemctl", "start", SERVICE])
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        status = api_request("", "GET", tunnel_path)
+        if not isinstance(status, dict):
+            raise SetupError("Cloudflare returned an incomplete tunnel-health response after rotation.")
+        if status.get("status") == "healthy":
+            break
+        time.sleep(5)
+    else:
+        raise SetupError("The new tunnel token was saved, but the connector did not become healthy. Use status/logs and retry start.")
+    verify_panel_secure_cookie()
+    verify_public_access(state["hostname"])
+    print("Cloudflare Tunnel token rotated, old connections disconnected, and the new connector verified healthy.")
+    print("The new token is stored in the root-only credential file; no token value was printed.")
+
+
 def remove() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo.")
@@ -604,8 +658,8 @@ def remove() -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"setup", "remove"}:
-        print("Usage: remote_access.py setup|remove", file=sys.stderr)
+    if len(sys.argv) != 2 or sys.argv[1] not in {"setup", "rotate", "remove"}:
+        print("Usage: remote_access.py setup|rotate|remove", file=sys.stderr)
         return 2
     if os.geteuid() != 0:
         print("[remote-access] ERROR: Run with sudo.", file=sys.stderr)
@@ -618,7 +672,7 @@ def main() -> int:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SetupError("Another remote-access setup or removal operation is already running.") from None
-            provision() if sys.argv[1] == "setup" else remove()
+            {"setup": provision, "rotate": rotate, "remove": remove}[sys.argv[1]]()
         finally:
             os.close(lock_fd)
     except KeyboardInterrupt:
