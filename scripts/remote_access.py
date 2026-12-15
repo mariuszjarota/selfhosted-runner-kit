@@ -102,7 +102,6 @@ def atomic_secret(path: Path, value: str) -> None:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(value)
-            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp_name, path)
