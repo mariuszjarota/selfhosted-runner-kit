@@ -365,7 +365,9 @@ def provision() -> None:
     created: dict[str, str] = {}
     try:
         zones = api_request(token, "GET", "/zones?" + urllib.parse.urlencode({"name": zone, "status": "active", "per_page": 50}))
-        matching = [item for item in zones if item.get("name", "").lower() == zone]
+        if not isinstance(zones, list):
+            raise SetupError("Cloudflare returned an incomplete zone-list response.")
+        matching = [item for item in zones if isinstance(item, dict) and item.get("name", "").lower() == zone]
         if len(matching) != 1:
             raise SetupError("The token cannot find exactly one active Cloudflare zone. Check Zone Read permission and zone ownership.")
         zone_info = matching[0]
@@ -373,14 +375,20 @@ def provision() -> None:
         if not account_id or not zone_id:
             raise SetupError("Cloudflare did not return the account and zone identifiers.")
         identity_providers = api_request(token, "GET", f"/accounts/{account_id}/access/identity_providers?per_page=100")
+        if not isinstance(identity_providers, list):
+            raise SetupError("Cloudflare returned an incomplete identity-provider response.")
         if not identity_providers:
             raise SetupError("Configure at least one Cloudflare Access identity provider (for example One-time PIN) before enabling remote access.")
 
         existing_dns = api_request(token, "GET", f"/zones/{zone_id}/dns_records?" + urllib.parse.urlencode({"name": hostname, "per_page": 100}))
+        if not isinstance(existing_dns, list):
+            raise SetupError("Cloudflare returned an incomplete DNS lookup response; refusing to publish a record.")
         if existing_dns:
             raise SetupError("A DNS record already exists for this hostname. Choose another hostname; existing records are never overwritten.")
         existing_apps = api_request(token, "GET", f"/accounts/{account_id}/access/apps?" + urllib.parse.urlencode({"domain": hostname, "exact": "true", "per_page": 100}))
-        if any(app.get("domain", "").lower() == hostname for app in existing_apps):
+        if not isinstance(existing_apps, list):
+            raise SetupError("Cloudflare returned an incomplete Access-application lookup response.")
+        if any(isinstance(app, dict) and app.get("domain", "").lower() == hostname for app in existing_apps):
             raise SetupError("A Cloudflare Access application already protects this hostname. Choose another hostname or remove the existing app first.")
 
         tunnel_name = "runner-kit-" + uuid.uuid4().hex[:10]
@@ -461,6 +469,8 @@ def provision() -> None:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             tunnel_status = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}")
+            if not isinstance(tunnel_status, dict):
+                raise SetupError("Cloudflare returned an incomplete tunnel-health response.")
             if tunnel_status.get("status") == "healthy":
                 break
             time.sleep(5)
