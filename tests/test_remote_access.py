@@ -155,6 +155,7 @@ def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, m
         return subprocess.CompletedProcess(command, status, "", "")
 
     monkeypatch.setattr(remote_access, "run", fake_run)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
     remote_access.PANEL_DIR.mkdir()
     env_file = remote_access.PANEL_DIR / ".env"
     env_file.write_text("COOKIE_SECURE=false\nOTHER=value\n")
