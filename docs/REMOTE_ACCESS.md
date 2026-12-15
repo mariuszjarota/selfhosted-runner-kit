@@ -15,7 +15,7 @@ The supported traffic path is:
       -> http://127.0.0.1:8080 (panel login + optional panel TOTP)
       -> Docker socket (inside the panel container only)
 
-The wizard creates only one ingress rule for the supplied hostname and a terminal http_status:404 fallback. It creates the Cloudflare Access self-hosted application with an exact-email allow policy before publishing the proxied CNAME, so an incomplete setup never routes a public hostname to the panel without Access protection. The application requires Cloudflare MFA (TOTP or security key) and keeps the Runner Kit password login in place. It does not expose Docker TCP, runner ports, SSH, SQLite, or the container health endpoint.
+The wizard creates only one ingress rule for the supplied hostname and a terminal http_status:404 fallback. It creates the Cloudflare Access self-hosted application with an exact-email allow policy before publishing the proxied CNAME, so an incomplete setup never routes a public hostname to the panel without Access protection. The application requires Cloudflare MFA (TOTP or security key) and keeps the Runner Kit password login in place. Cloudflare Access MFA and the panel's optional TOTP are separate controls; enable both. It does not expose Docker TCP, runner ports, SSH, SQLite, or the container health endpoint.
 
 ## Prerequisites
 
