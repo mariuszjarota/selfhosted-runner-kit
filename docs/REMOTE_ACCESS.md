@@ -90,12 +90,12 @@ Stop halts the connector until it is started again; the service remains enabled 
 
 ## Rotate a tunnel token
 
-1. In Cloudflare Dashboard → Networks → Tunnels, select the Runner Kit tunnel and rotate its token. If the token may be compromised, disconnect existing replicas as part of the Cloudflare rotation.
-2. On the server, run sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh rotate.
-3. Paste the new token twice at the hidden prompts. The script replaces the root-only token file and restarts the connector.
-4. Confirm the tunnel returns to healthy and test the public hostname. Do not revoke the previous token until the new connector is healthy, unless the old token was compromised (in that case prioritize revocation and accept temporary downtime).
+1. On the server, run `sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh rotate`.
+2. Enter a Cloudflare API token with Account → Cloudflare Tunnel → Edit permission at the hidden prompt. The API token is not stored.
+3. The command stops the local connector, generates a fresh 32-byte tunnel secret, rotates it through the Cloudflare API, disconnects old tunnel connections, retrieves the new connector token, atomically replaces the root-only token file, and starts the connector.
+4. It waits for the tunnel to become healthy, verifies the panel's Secure-cookie runtime setting, and checks that the public hostname redirects unauthenticated HTTPS requests to Cloudflare Access.
 
-Never paste tokens into issues, chat, shell command arguments, or terminal transcripts.
+If rotation fails after Cloudflare may have accepted the new secret, the connector is deliberately left stopped rather than reconnecting with a possibly revoked token. Rerun `rotate` with a valid API token to generate and install a fresh token. Do not paste API or tunnel tokens into issues, chat, shell command arguments, or terminal transcripts.
 
 ## Remove remote access
 
