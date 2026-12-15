@@ -92,7 +92,7 @@ Stop halts the connector until it is started again; the service remains enabled 
 
 1. On the server, run `sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh rotate`.
 2. Enter a Cloudflare API token with Account → Cloudflare Tunnel → Edit permission at the hidden prompt. The API token is not stored.
-3. The command stops the local connector, generates a fresh 32-byte tunnel secret, rotates it through the Cloudflare API, disconnects old tunnel connections, retrieves the new connector token, atomically replaces the root-only token file, and starts the connector.
+3. The command generates a fresh 32-byte tunnel secret and rotates it through the Cloudflare API while the current connector continues serving traffic. After retrieving and atomically storing the new connector token, it stops the local replica, disconnects old tunnel connections, and starts the connector with the new token. Expect a brief interruption while the single replica reconnects; zero-downtime rotation requires multiple replicas.
 4. It waits for the tunnel to become healthy, verifies the panel's Secure-cookie runtime setting, and checks that the public hostname redirects unauthenticated HTTPS requests to Cloudflare Access.
 
 If rotation fails after Cloudflare may have accepted the new secret, the connector is deliberately left stopped rather than reconnecting with a possibly revoked token. Rerun `rotate` with a valid API token to generate and install a fresh token. Do not paste API or tunnel tokens into issues, chat, shell command arguments, or terminal transcripts.
