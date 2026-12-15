@@ -348,3 +348,21 @@ def test_post_requests_are_not_retried_after_uncertain_server_error(monkeypatch)
     else:
         raise AssertionError("Failed create request was not surfaced")
     assert calls == ["POST"]
+
+
+def test_uncertain_create_reconciliation_waits_for_resource_visibility(monkeypatch):
+    calls = []
+
+    def delayed_list(_token, method, _path, _payload=None):
+        calls.append(method)
+        return [] if len(calls) < 3 else [{"id": "resource-1", "name": "runner"}]
+
+    monkeypatch.setattr(remote_access, "api_request", delayed_list)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+    result = remote_access.recover_created_result(
+        "api-token", "/accounts/account/cfd_tunnel?name=runner",
+        lambda item: item.get("name") == "runner",
+        "tunnel", remote_access.SetupError("uncertain POST response"),
+    )
+    assert result["id"] == "resource-1"
+    assert calls == ["GET", "GET", "GET"]
