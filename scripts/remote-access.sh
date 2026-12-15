@@ -79,36 +79,10 @@ cmd_status() {
 
 cmd_rotate() {
   require_root
-  [[ -f "$SERVICE_FILE" && -f "$CREDENTIAL_FILE" ]] || die "Tunnel is not installed."
-  [[ -t 0 ]] || die "Run token rotation interactively so credentials are not exposed."
-  local token confirm tmp backup
-  printf '%s' "Rotate the tunnel token in Cloudflare first, then paste the new token (input hidden): "
-  IFS= read -r -s token || die "Could not read tunnel token."
-  printf '\n'
-  [[ -n "$token" && "$token" != *[$'\r\n ']* ]] || die "Token is empty or contains whitespace."
-  printf '%s' "Confirm the new token (input hidden): "
-  IFS= read -r -s confirm || die "Could not read token confirmation."
-  printf '\n'
-  [[ "$token" == "$confirm" ]] || die "Tokens do not match."
-  backup="$(mktemp "${CONFIG_DIR}/.previous-token.XXXXXX")"
-  chmod 0600 "$backup"
-  cp --preserve=mode,ownership "$CREDENTIAL_FILE" "$backup"
-  tmp="$(mktemp "${CONFIG_DIR}/.token.XXXXXX")"
-  printf '%s' "$token" > "$tmp"
-  chmod 0600 "$tmp"
-  chown root:root "$tmp"
-  unset token confirm
-  mv -f "$tmp" "$CREDENTIAL_FILE"
-  if ! systemctl restart "$SERVICE_NAME" || ! systemctl is-active --quiet "$SERVICE_NAME"; then
-    install -o root -g root -m 0600 "$backup" "$CREDENTIAL_FILE"
-    systemctl restart "$SERVICE_NAME" || true
-    rm -f "$backup"
-    die "New token failed to start the tunnel; previous local credential restored. Inspect journalctl -u $SERVICE_NAME."
-  fi
-  rm -f "$backup"
-  log "Connector restarted. Verify the tunnel is healthy in Cloudflare."
+  [[ -f "$CONFIG_DIR/state.json" && -f "$CREDENTIAL_FILE" && -f "$SERVICE_FILE" ]] || die "A complete managed tunnel installation is required."
+  [[ -t 0 ]] || die "Run token rotation interactively so the Cloudflare API token is never echoed."
+  python3 "$DIR/scripts/remote_access.py" rotate
 }
-
 cmd_remove() {
   require_root
   python3 "$DIR/scripts/remote_access.py" remove
