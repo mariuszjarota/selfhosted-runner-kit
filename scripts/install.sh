@@ -54,4 +54,14 @@ systemctl daemon-reload
 systemctl enable --now selfhosted-runner-kit-prune.timer
 docker compose up -d
 python3 "$DIR/scripts/updater.py" install-helper
-echo "Installed. Use an SSH tunnel to reach http://127.0.0.1:8080. Configure HTTPS before remote exposure."
+printf '\n'
+read -r -p "Enable guided Cloudflare Tunnel remote access now? [y/N] " REMOTE_ACCESS
+if [[ "$REMOTE_ACCESS" == [yY] ]]; then
+  if ! bash "$DIR/scripts/remote-access.sh" install; then
+    echo "Remote access setup failed. The panel remains installed; review the error and retry with: sudo bash $DIR/scripts/remote-access.sh install"
+    exit 1
+  fi
+else
+  echo "Installed in local-only mode at http://127.0.0.1:8080."
+  echo "Enable remote access later with: sudo bash $DIR/scripts/remote-access.sh install"
+fi
