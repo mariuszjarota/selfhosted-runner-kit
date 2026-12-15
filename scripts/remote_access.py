@@ -138,13 +138,14 @@ def api_request(token: str, method: str, path: str, payload: dict | None = None)
             "User-Agent": "selfhosted-runner-kit/remote-access",
         },
     )
+    retry_safe = method.upper() in {"GET", "HEAD", "PUT", "DELETE"}
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
                 result = json.loads(response.read().decode("utf-8"))
             break
         except urllib.error.HTTPError as exc:
-            retryable = exc.code == 429 or 500 <= exc.code <= 599
+            retryable = retry_safe and (exc.code == 429 or 500 <= exc.code <= 599)
             if retryable and attempt < 2:
                 time.sleep(2**attempt)
                 continue
@@ -155,7 +156,7 @@ def api_request(token: str, method: str, path: str, payload: dict | None = None)
                 messages = ""
             raise SetupError(f"Cloudflare API returned HTTP {exc.code}" + (f": {messages}" if messages else ".")) from None
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            if attempt < 2:
+            if retry_safe and attempt < 2:
                 time.sleep(2**attempt)
                 continue
             raise SetupError(f"Cloudflare API request failed ({type(exc).__name__}). Check DNS and outbound HTTPS.") from None
