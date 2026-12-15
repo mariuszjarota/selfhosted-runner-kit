@@ -313,3 +313,38 @@ def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_loca
     remote_access.remove()
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.SERVICE_FILE.exists()
+
+
+def test_secret_prompt_refuses_noninteractive_stdin(monkeypatch):
+    class NoTerminal:
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr(remote_access.sys, "stdin", NoTerminal())
+    monkeypatch.setattr(remote_access.sys, "stdout", NoTerminal())
+    try:
+        remote_access.get_secret("token: ")
+    except remote_access.SetupError as exc:
+        assert "interactive terminal" in str(exc)
+    else:
+        raise AssertionError("Credential prompt fell back to potentially echoed stdin")
+
+
+def test_post_requests_are_not_retried_after_uncertain_server_error(monkeypatch):
+    import io
+    calls = []
+
+    def fail_post(request, **_kwargs):
+        calls.append(request.method)
+        body = json.dumps({"success": False, "errors": [{"message": "temporary server error"}]}).encode()
+        raise remote_access.urllib.error.HTTPError(request.full_url, 500, "server error", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(remote_access.urllib.request, "urlopen", fail_post)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+    try:
+        remote_access.api_request("api-token", "POST", "/accounts/account/cfd_tunnel", {"name": "runner"})
+    except remote_access.SetupError:
+        pass
+    else:
+        raise AssertionError("Failed create request was not surfaced")
+    assert calls == ["POST"]
