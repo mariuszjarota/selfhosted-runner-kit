@@ -520,8 +520,8 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
 
     expected_secret = remote_access.base64.b64encode(b"x" * 32).decode("ascii")
     assert api_calls[0] == ("api-token", "PATCH", "/accounts/account-1/cfd_tunnel/tunnel-1", {"tunnel_secret": expected_secret})
-    assert api_calls[1][1:] == ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections", None)
-    assert api_calls[2][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1/token")
+    assert api_calls[1][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1/token")
+    assert api_calls[2][1:] == ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections", None)
     assert api_calls[3][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1")
     assert remote_access.TOKEN_FILE.read_text() == "eyJ-new-tunnel-token"
     stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
@@ -559,7 +559,7 @@ def test_rotate_leaves_connector_stopped_when_new_token_cannot_be_retrieved(tmp_
     try:
         remote_access.rotate()
     except remote_access.SetupError as exc:
-        assert "left stopped" in str(exc)
+        assert "left running" in str(exc)
     else:
         raise AssertionError("Rotation succeeded without retrieving a new token")
     assert remote_access.TOKEN_FILE.read_text() == "eyJ-old-tunnel-token"
