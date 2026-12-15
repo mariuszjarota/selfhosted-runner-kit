@@ -454,3 +454,17 @@ def test_remove_keeps_access_policy_if_dns_deletion_fails(tmp_path, monkeypatch)
     assert deleted == [("DELETE", "/zones/zone-1/dns_records/dns-1")]
     assert remote_access.STATE_FILE.exists()
     assert remote_access.TOKEN_FILE.exists()
+
+
+def test_runtime_cookie_check_fails_closed(monkeypatch, tmp_path):
+    monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path)
+    monkeypatch.setattr(
+        remote_access, "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, 1, "", "COOKIE_SECURE is false"),
+    )
+    try:
+        remote_access.verify_panel_secure_cookie()
+    except remote_access.SetupError as exc:
+        assert "COOKIE_SECURE=true" in str(exc)
+    else:
+        raise AssertionError("Remote access proceeded with an insecure runtime cookie setting")
