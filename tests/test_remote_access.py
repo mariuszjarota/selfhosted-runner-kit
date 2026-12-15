@@ -476,3 +476,92 @@ def test_runtime_cookie_check_fails_closed(monkeypatch, tmp_path):
         assert "COOKIE_SECURE=true" in str(exc)
     else:
         raise AssertionError("Remote access proceeded with an insecure runtime cookie setting")
+
+
+def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch):
+    actions = []
+    api_calls = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
+    monkeypatch.setattr(remote_access, "get_secret", lambda _prompt: "api-token")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "cloudflared" / "selfhosted-runner-kit")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
+    monkeypatch.setattr(remote_access.secrets, "token_bytes", lambda _length: b"x" * 32)
+    monkeypatch.setattr(remote_access.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(remote_access, "verify_public_access", lambda hostname: actions.append(("public-check", hostname)))
+
+    def fake_run(command, **_kwargs):
+        actions.append(("run", command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def fake_api(token, method, path, payload=None):
+        api_calls.append((token, method, path, payload))
+        if method == "GET" and path.endswith("/token"):
+            return "eyJ-new-tunnel-token"
+        if method == "GET" and path.endswith("/tunnel-1"):
+            return {"status": "healthy"}
+        return {}
+
+    monkeypatch.setattr(remote_access, "run", fake_run)
+    monkeypatch.setattr(remote_access, "api_request", fake_api)
+    remote_access.CONFIG_DIR.mkdir(parents=True)
+    remote_access.TOKEN_FILE.write_text("eyJ-old-tunnel-token")
+    remote_access.STATE_FILE.write_text(json.dumps({
+        "managed_by": "selfhosted-runner-kit", "account_id": "account-1",
+        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+    }))
+    remote_access.SERVICE_FILE.parent.mkdir()
+    remote_access.SERVICE_FILE.write_text("[Service]\n")
+
+    remote_access.rotate()
+
+    expected_secret = remote_access.base64.b64encode(b"x" * 32).decode("ascii")
+    assert api_calls[0] == ("api-token", "PATCH", "/accounts/account-1/cfd_tunnel/tunnel-1", {"tunnel_secret": expected_secret})
+    assert api_calls[1][1:] == ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections", None)
+    assert api_calls[2][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1/token")
+    assert api_calls[3][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1")
+    assert remote_access.TOKEN_FILE.read_text() == "eyJ-new-tunnel-token"
+    stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
+    start_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "start"])
+    assert stop_index < start_index
+    assert ("public-check", "runners.example.com") in actions
+
+
+def test_rotate_leaves_connector_stopped_when_new_token_cannot_be_retrieved(tmp_path, monkeypatch):
+    actions = []
+    monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
+    monkeypatch.setattr(remote_access, "get_secret", lambda _prompt: "api-token")
+    monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "cloudflared" / "selfhosted-runner-kit")
+    monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
+    monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
+    monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access.secrets, "token_bytes", lambda _length: b"x" * 32)
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: actions.append(command) or subprocess.CompletedProcess(command, 0, "", ""))
+    monkeypatch.setattr(
+        remote_access, "api_request",
+        lambda _token, method, path, _payload=None: (
+            (_ for _ in ()).throw(remote_access.SetupError("token endpoint unavailable"))
+            if method == "GET" and path.endswith("/token") else {}
+        ),
+    )
+    remote_access.CONFIG_DIR.mkdir(parents=True)
+    remote_access.TOKEN_FILE.write_text("eyJ-old-tunnel-token")
+    remote_access.STATE_FILE.write_text(json.dumps({
+        "managed_by": "selfhosted-runner-kit", "account_id": "account-1",
+        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+    }))
+    remote_access.SERVICE_FILE.parent.mkdir()
+    remote_access.SERVICE_FILE.write_text("[Service]\n")
+
+    try:
+        remote_access.rotate()
+    except remote_access.SetupError as exc:
+        assert "left stopped" in str(exc)
+    else:
+        raise AssertionError("Rotation succeeded without retrieving a new token")
+    assert remote_access.TOKEN_FILE.read_text() == "eyJ-old-tunnel-token"
+    assert not any(command[:2] == ["systemctl", "start"] for command in actions)
