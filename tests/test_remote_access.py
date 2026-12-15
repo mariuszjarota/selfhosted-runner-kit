@@ -154,6 +154,10 @@ def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, m
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    cloudflared_bin = tmp_path / "usr" / "bin" / "cloudflared"
+    cloudflared_bin.parent.mkdir(parents=True)
+    cloudflared_bin.write_text("test binary")
+    monkeypatch.setattr(remote_access, "CLOUDFLARED_BIN", cloudflared_bin)
     monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
 
     def fake_run(command, **_kwargs):
@@ -539,6 +543,10 @@ def test_rotate_keeps_existing_connector_when_new_token_cannot_be_retrieved(tmp_
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    cloudflared_bin = tmp_path / "usr" / "bin" / "cloudflared"
+    cloudflared_bin.parent.mkdir(parents=True)
+    cloudflared_bin.write_text("test binary")
+    monkeypatch.setattr(remote_access, "CLOUDFLARED_BIN", cloudflared_bin)
     monkeypatch.setattr(remote_access.secrets, "token_bytes", lambda _length: b"x" * 32)
     monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: actions.append(command) or subprocess.CompletedProcess(command, 0, "", ""))
     def failing_api(_token, method, path, _payload=None):
