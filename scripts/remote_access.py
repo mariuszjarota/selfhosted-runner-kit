@@ -209,7 +209,7 @@ def set_panel_cookie_secure(enabled: bool) -> None:
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write("\\n".join(updated) + "\\n")
+            stream.write("\n".join(updated) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp_name, env_file)
