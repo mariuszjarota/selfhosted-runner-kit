@@ -340,8 +340,10 @@ def panel_startup_diagnostics() -> str:
     return "\n".join(sections)
 
 
-def ensure_panel_ready(timeout_seconds: int = PANEL_STARTUP_TIMEOUT) -> None:
+def ensure_panel_ready(timeout_seconds: int | None = None) -> None:
     """Start the panel if needed and wait for its real HTTP health endpoint."""
+    if timeout_seconds is None:
+        timeout_seconds = PANEL_STARTUP_TIMEOUT
     started = run(["docker", "compose", "up", "-d", "panel"], check=False, cwd=PANEL_DIR)
     if started.returncode:
         details = redact_diagnostic_text((started.stderr or started.stdout or "").strip())
