@@ -255,6 +255,8 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     remote_access.PANEL_DIR.mkdir()
     (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\nOTHER=value\n")
     remote_access.CONFIG_DIR.mkdir()
+    remote_access.SERVICE_FILE.parent.mkdir()
+    remote_access.SERVICE_FILE.write_text("[Service]\\n")
     remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
         "managed_by": "selfhosted-runner-kit", "account_id": "account-1", "zone_id": "zone-1",
