@@ -320,17 +320,19 @@ def provision() -> None:
         tunnel_id = tunnel["id"]
         save_state(account_id, zone_id, hostname, created)
         api_request(token, "PUT", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations", build_tunnel_config(hostname))
+        # Create Access before publishing DNS so a partially completed setup can
+        # never expose the panel without its identity policy.
+        access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", build_access_app_payload(hostname, email))
+        if not isinstance(access, dict) or not access.get("id"):
+            raise SetupError("Cloudflare did not return the created Access application identifier.")
+        created["access_app_id"] = access["id"]
+        save_state(account_id, zone_id, hostname, created)
         dns = api_request(token, "POST", f"/zones/{zone_id}/dns_records", {
             "type": "CNAME", "name": hostname, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1
         })
         if not isinstance(dns, dict) or not dns.get("id"):
             raise SetupError("Cloudflare did not return the created DNS record identifier.")
         created["dns_record_id"] = dns["id"]
-        save_state(account_id, zone_id, hostname, created)
-        access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", build_access_app_payload(hostname, email))
-        if not isinstance(access, dict) or not access.get("id"):
-            raise SetupError("Cloudflare did not return the created Access application identifier.")
-        created["access_app_id"] = access["id"]
         save_state(account_id, zone_id, hostname, created)
         tunnel_token = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token")
         if not isinstance(tunnel_token, str) or not tunnel_token.startswith("eyJ") or any(character.isspace() for character in tunnel_token):
