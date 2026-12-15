@@ -87,6 +87,7 @@ def test_api_request_never_includes_token_in_cloudflare_error(monkeypatch):
 def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
@@ -144,6 +145,7 @@ def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_
 
 def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
@@ -171,6 +173,7 @@ def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, m
 def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
@@ -217,6 +220,7 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
 def test_setup_requires_existing_access_identity_provider(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
@@ -248,6 +252,7 @@ def test_setup_requires_existing_access_identity_provider(tmp_path, monkeypatch)
 
 def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
@@ -294,6 +299,7 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
 
 def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_local_files(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(remote_access, "require_interactive", lambda: None)
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "TOKEN_FILE", remote_access.CONFIG_DIR / "tunnel.token")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "selfhosted-runner-kit.json")
