@@ -359,7 +359,7 @@ def ensure_panel_ready(timeout_seconds: int | None = None) -> None:
     while True:
         response = run(
             [
-                "curl", "--fail", "--silent", "--show-error",
+                "curl", "--fail-with-body", "--silent", "--show-error",
                 "--connect-timeout", "2", "--max-time", "5",
                 f"{ORIGIN}/healthz",
             ],
@@ -367,7 +367,7 @@ def ensure_panel_ready(timeout_seconds: int | None = None) -> None:
         )
         if response.returncode == 0:
             return
-        last_error = redact_diagnostic_text((response.stderr or response.stdout or "").strip()) or last_error
+        last_error = redact_diagnostic_text((response.stdout or response.stderr or "").strip()) or last_error
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
