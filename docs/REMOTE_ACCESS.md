@@ -103,7 +103,7 @@ To delete the Cloudflare Access application, DNS record, tunnel, local systemd s
 
     sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove
 
-The command asks for a scoped Cloudflare API token with the same permissions used during setup. It removes only the resources recorded in the root-owned Runner Kit state file. If any Cloudflare deletion fails, it retains local state and credentials so cleanup can be retried. The panel and its database remain installed and locally accessible.
+The command asks for a scoped Cloudflare API token with the same permissions used during setup. It removes only the resources recorded in the root-owned Runner Kit state file. If any Cloudflare deletion fails, it retains local state and credentials so cleanup can be retried. The panel and its database remain installed and locally accessible. It then asks whether COOKIE_SECURE=true should be kept for another HTTPS reverse proxy; the default resets it to false and recreates the panel so local HTTP sign-in continues to work.
 
 To stop remote access temporarily without deleting Cloudflare resources, use stop or disable the systemd service. Do not delete /etc/cloudflared/selfhosted-runner-kit.json manually; it identifies the exact Cloudflare resources owned by this integration.
 
