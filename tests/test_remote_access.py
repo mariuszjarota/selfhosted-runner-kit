@@ -748,13 +748,10 @@ def test_remote_access_python_entrypoint_is_safe_when_invoked_by_bash():
     assert "syntax error" not in result.stderr
 
 
-def test_remote_access_cli_normalizes_legacy_install_aliases(monkeypatch):
+def test_remote_access_cli_normalizes_legacy_install_aliases(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(remote_access, "LOCK_FILE", Path("/tmp/runner-kit-test-remote-access.lock"))
-    monkeypatch.setattr(remote_access.fcntl, "flock", lambda *_args: None)
-    monkeypatch.setattr(remote_access.os, "open", lambda *_args, **_kwargs: 123)
-    monkeypatch.setattr(remote_access.os, "close", lambda *_args: None)
+    monkeypatch.setattr(remote_access, "LOCK_FILE", tmp_path / "remote-access.lock")
     monkeypatch.setattr(remote_access, "provision", lambda: calls.append("setup"))
     monkeypatch.setattr(remote_access.sys, "argv", ["remote_access.py", "install"])
     assert remote_access.main() == 0
