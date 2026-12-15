@@ -366,13 +366,18 @@ def provision() -> None:
         for key, endpoint in (
             ("access_app_id", f"/accounts/{locals().get('account_id', '')}/access/apps/"),
             ("dns_record_id", f"/zones/{locals().get('zone_id', '')}/dns_records/"),
-            ("tunnel_id", f"/accounts/{locals().get('account_id', '')}/cfd_tunnel/"),
         ):
             if key in created:
                 try:
                     api_request(token, "DELETE", endpoint + created[key])
                 except Exception:
                     print(f"WARNING: Cloudflare cleanup failed for {key}; remove that resource from the dashboard.", file=sys.stderr)
+        if "tunnel_id" in created:
+            try:
+                api_request(token, "DELETE", f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}/connections")
+                api_request(token, "DELETE", f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}")
+            except Exception:
+                print("WARNING: Cloudflare tunnel cleanup failed; remove the tunnel and its connections from the dashboard.", file=sys.stderr)
         raise
     finally:
         token = ""
@@ -409,6 +414,21 @@ def remove() -> None:
     for path in (
         f"/accounts/{state['account_id']}/access/apps/{state['access_app_id']}",
         f"/zones/{state['zone_id']}/dns_records/{state['dns_record_id']}",
+    ):
+        try:
+            api_request(token, "DELETE", path)
+        except SetupError as exc:
+            if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
+                errors.append(str(exc))
+    if errors:
+        token = ""
+        raise SetupError("Cloudflare Access/DNS cleanup was incomplete; the connector remains running and local state is retained for retry. " + " | ".join(errors))
+
+    # A tunnel cannot be deleted while it has active connections. Stop the local
+    # connector, explicitly clean up its connection records, then delete the tunnel.
+    run(["systemctl", "stop", SERVICE], check=False)
+    for path in (
+        f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}/connections",
         f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}",
     ):
         try:
@@ -418,7 +438,7 @@ def remove() -> None:
                 errors.append(str(exc))
     token = ""
     if errors:
-        raise SetupError("Cloudflare cleanup was incomplete; local service and credentials were retained for retry. " + " | ".join(errors))
+        raise SetupError("Cloudflare tunnel cleanup was incomplete; the local connector is stopped and state/credentials are retained for retry. " + " | ".join(errors))
     run(["systemctl", "disable", "--now", SERVICE], check=False)
     SERVICE_FILE.unlink(missing_ok=True)
     TOKEN_FILE.unlink(missing_ok=True)
