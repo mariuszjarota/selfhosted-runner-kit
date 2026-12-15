@@ -168,7 +168,8 @@ def test_ensure_panel_ready_starts_a_stopped_panel_and_waits_for_health(monkeypa
 
     assert commands[0][0] == ["docker", "compose", "up", "-d", "panel"]
     assert sum(command[0] == "curl" for command, _cwd in commands) == 2
-    assert all(cwd == tmp_path for _command, cwd in commands)
+    assert commands[0][1] == tmp_path
+    assert all(cwd is None for command, cwd in commands[1:])
 
 
 def test_ensure_panel_ready_reports_compose_start_failure_and_diagnostics(monkeypatch, tmp_path):
