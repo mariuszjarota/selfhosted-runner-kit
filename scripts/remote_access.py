@@ -221,11 +221,11 @@ WantedBy=multi-user.target
     run(["systemctl", "daemon-reload"])
 
 
-def set_panel_cookie_secure(enabled: bool) -> None:
+def set_panel_cookie_secure(enabled: bool) -> bool:
     env_file = PANEL_DIR / ".env"
     if not env_file.is_file():
         print("WARNING: panel .env was not found; COOKIE_SECURE was not changed.", file=sys.stderr)
-        return
+        return False
     lines = env_file.read_text(encoding="utf-8").splitlines()
     value = "true" if enabled else "false"
     updated = []
@@ -258,6 +258,30 @@ def set_panel_cookie_secure(enabled: bool) -> None:
     result = run(["docker", "compose", "up", "-d", "--force-recreate", "panel"], check=False, cwd=PANEL_DIR)
     if result.returncode:
         print("WARNING: COOKIE_SECURE was updated, but the panel did not restart. Run docker compose up -d --force-recreate panel in /opt/selfhosted-runner-kit.", file=sys.stderr)
+        return False
+    return True
+
+
+def restore_panel_env(original_content: str) -> None:
+    fd, temp_name = tempfile.mkstemp(prefix=".runner-kit-env-rollback-", dir=PANEL_DIR)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(original_content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, PANEL_DIR / ".env")
+        os.chown(PANEL_DIR / ".env", 0, 0)
+        os.chmod(PANEL_DIR / ".env", 0o600)
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+        raise
+    result = run(["docker", "compose", "up", "-d", "--force-recreate", "panel"], check=False, cwd=PANEL_DIR)
+    if result.returncode:
+        print("WARNING: Previous .env was restored, but the panel did not restart. Restart it manually.", file=sys.stderr)
 
 
 def verify_public_access(hostname: str) -> None:
