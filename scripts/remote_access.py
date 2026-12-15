@@ -309,8 +309,8 @@ def verify_public_access(hostname: str) -> None:
 def provision() -> None:
     if os.geteuid() != 0:
         raise SetupError("Run with sudo: sudo bash scripts/remote-access.sh install")
-    if STATE_FILE.exists() or SERVICE_FILE.exists():
-        raise SetupError("A Runner Kit tunnel is already configured. Use status, rotate, or remove first.")
+    if STATE_FILE.exists() or SERVICE_FILE.exists() or TOKEN_FILE.exists():
+        raise SetupError("A Runner Kit tunnel or unmanaged tunnel credential is already present. Use status or remove before provisioning again.")
     env_file = PANEL_DIR / ".env"
     if not env_file.is_file():
         raise SetupError("The panel must be installed at /opt/selfhosted-runner-kit first.")
