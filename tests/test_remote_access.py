@@ -245,7 +245,7 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
     monkeypatch.setattr("builtins.input", lambda _prompt: "")
     remote_access.PANEL_DIR.mkdir()
-    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\\nOTHER=value\\n")
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\nOTHER=value\n")
     remote_access.CONFIG_DIR.mkdir()
     remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
