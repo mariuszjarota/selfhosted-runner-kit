@@ -164,7 +164,7 @@ def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, m
     try:
         remote_access.provision()
     except remote_access.SetupError as exc:
-        assert "local panel is not healthy" in str(exc)
+        assert "did not become healthy" in str(exc)
     else:
         raise AssertionError("Setup continued with an unhealthy panel")
     assert env_file.read_text() == "COOKIE_SECURE=false\nOTHER=value\n"
