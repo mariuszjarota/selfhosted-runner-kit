@@ -20,6 +20,7 @@ elif [[ -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service ]]; then
   systemctl disable --now selfhosted-runner-kit-tunnel.service 2>/dev/null || true
   rm -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service /etc/cloudflared/tunnel.token
   systemctl daemon-reload
+  echo "Legacy token-only Cloudflare resources were not tracked; delete the old tunnel, hostname route, DNS record and Access app manually in Cloudflare."
 fi
 systemctl disable --now selfhosted-runner-kit-prune.timer selfhosted-runner-kit-update.path 2>/dev/null || true
 rm -f /etc/systemd/system/selfhosted-runner-kit-prune.service /etc/systemd/system/selfhosted-runner-kit-prune.timer
