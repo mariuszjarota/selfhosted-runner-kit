@@ -541,13 +541,12 @@ def test_rotate_leaves_connector_stopped_when_new_token_cannot_be_retrieved(tmp_
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
     monkeypatch.setattr(remote_access.secrets, "token_bytes", lambda _length: b"x" * 32)
     monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: actions.append(command) or subprocess.CompletedProcess(command, 0, "", ""))
-    monkeypatch.setattr(
-        remote_access, "api_request",
-        lambda _token, method, path, _payload=None: (
-            (_ for _ in ()).throw(remote_access.SetupError("token endpoint unavailable"))
-            if method == "GET" and path.endswith("/token") else {}
-        ),
-    )
+    def failing_api(_token, method, path, _payload=None):
+        if method == "GET" and path.endswith("/token"):
+            raise remote_access.SetupError("token endpoint unavailable")
+        return {}
+
+    monkeypatch.setattr(remote_access, "api_request", failing_api)
     remote_access.CONFIG_DIR.mkdir(parents=True)
     remote_access.TOKEN_FILE.write_text("eyJ-old-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
