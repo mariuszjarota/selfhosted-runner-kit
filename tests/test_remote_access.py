@@ -324,11 +324,11 @@ def test_legacy_token_only_remove_preserves_cloudflare_resources_and_cleans_loca
     monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
     monkeypatch.setattr("builtins.input", lambda _prompt: "y")
     remote_access.CONFIG_DIR.mkdir()
-    remote_access.TOKEN_FILE.write_text("legacy-secret-token")
+    remote_access.LEGACY_TOKEN_FILE.write_text("legacy-secret-token")
     remote_access.SERVICE_FILE.parent.mkdir()
     remote_access.SERVICE_FILE.write_text("[Service]\n")
     remote_access.remove()
-    assert not remote_access.TOKEN_FILE.exists()
+    assert not remote_access.LEGACY_TOKEN_FILE.exists()
     assert not remote_access.SERVICE_FILE.exists()
 
 
