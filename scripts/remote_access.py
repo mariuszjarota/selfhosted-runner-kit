@@ -595,6 +595,9 @@ def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in {"setup", "remove"}:
         print("Usage: remote_access.py setup|remove", file=sys.stderr)
         return 2
+    if os.geteuid() != 0:
+        print("[remote-access] ERROR: Run with sudo.", file=sys.stderr)
+        return 1
     try:
         LOCK_FILE.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
         lock_fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
