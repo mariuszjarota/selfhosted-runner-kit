@@ -58,34 +58,11 @@ cmd_install() {
   require_root
   [[ -t 0 ]] || die "Run this command interactively to enter Cloudflare details and a hidden API token."
   [[ -f "$DIR/compose.yaml" && -f "$DIR/.env" ]] || die "Install the panel first at $DIR."
-  [[ ! -e "$SERVICE_FILE" && ! -e "$CONFIG_DIR/selfhosted-runner-kit.json" ]] || die "Remote access is already configured; use status or remove first."
+  [[ ! -e "$SERVICE_FILE" && ! -e "$CONFIG_DIR/selfhosted-runner-kit.json" && ! -e "$CREDENTIAL_FILE" ]] || die "Remote access or an unmanaged tunnel credential is already present; use status or remove first."
 
-  local backup
-  backup="$(mktemp)"
-  cp -p "$DIR/.env" "$backup"
-  local completed=0
-  rollback() {
-    if [[ "$completed" != 1 ]]; then
-      cp -p "$backup" "$DIR/.env"
-      (cd "$DIR" && docker compose up -d --force-recreate panel) || true
-    fi
-    rm -f "$backup"
-  }
-  trap rollback EXIT
-
-  if grep -q '^COOKIE_SECURE=' "$DIR/.env"; then
-    sed -i 's/^COOKIE_SECURE=.*/COOKIE_SECURE=true/' "$DIR/.env"
-  else
-    printf '\nCOOKIE_SECURE=true\n' >> "$DIR/.env"
-  fi
-  (cd "$DIR" && docker compose up -d --force-recreate panel)
   install_cloudflared
   python3 "$DIR/scripts/remote_access.py" setup
-  completed=1
-  rm -f "$backup"
-  trap - EXIT
 }
-
 cmd_status() {
   require_root
   if [[ ! -f "$SERVICE_FILE" ]]; then log "Tunnel is not installed."; return 0; fi
