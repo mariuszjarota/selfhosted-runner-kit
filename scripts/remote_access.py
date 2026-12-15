@@ -1,4 +1,7 @@
-#!/usr/bin/env python3
+#!/bin/sh
+""":"
+exec python3 "$0" "$@"
+":"""
 # Copyright (C) 2026 Mariusz Jarota
 # SPDX-License-Identifier: GPL-2.0
 """Provision and remove the Runner Kit Cloudflare Tunnel integration."""
@@ -761,9 +764,16 @@ def remove() -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"setup", "rotate", "remove"}:
-        print("Usage: remote_access.py setup|rotate|remove", file=sys.stderr)
+    args = sys.argv[1:]
+    if args in (["-h"], ["--help"]):
+        print("Usage: remote_access.py [py] install|setup|rotate|remove")
+        return 0
+    if args == ["install"] or args == ["py", "install"]:
+        args = ["setup"]
+    if len(args) != 1 or args[0] not in {"setup", "rotate", "remove"}:
+        print("Usage: remote_access.py [py] install|setup|rotate|remove", file=sys.stderr)
         return 2
+    command = args[0]
     if os.geteuid() != 0:
         print("[remote-access] ERROR: Run with sudo.", file=sys.stderr)
         return 1
@@ -775,7 +785,7 @@ def main() -> int:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SetupError("Another remote-access setup or removal operation is already running.") from None
-            {"setup": provision, "rotate": rotate, "remove": remove}[sys.argv[1]]()
+            {"setup": provision, "rotate": rotate, "remove": remove}[command]()
         finally:
             os.close(lock_fd)
     except KeyboardInterrupt:
