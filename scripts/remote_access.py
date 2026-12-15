@@ -591,8 +591,12 @@ def rotate() -> None:
         delete_cloudflare_resource(token, tunnel_path + "/connections")
     except Exception as exc:
         if token_installed:
-            run(["systemctl", "stop", SERVICE], check=False)
-            detail = "The new token is installed and the connector was left stopped."
+            stop_retry = run(["systemctl", "stop", SERVICE], check=False)
+            detail = (
+                "The new token is installed and the connector was left stopped."
+                if stop_retry.returncode == 0
+                else "The new token is installed, but systemd could not confirm the old connector stopped; inspect and stop the service before continuing."
+            )
         else:
             detail = "The existing connector was left running; its current connection may continue, but it cannot reconnect with a revoked token."
         token = ""
