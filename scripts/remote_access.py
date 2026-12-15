@@ -352,7 +352,7 @@ def provision() -> None:
         token = get_secret("Cloudflare API token (input hidden): ").strip()
         if not token or any(character.isspace() for character in token):
             raise SetupError("Cloudflare API token is empty or contains whitespace.")
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         if cookie_changed:
             try:
                 restore_panel_env(original_env)
@@ -478,7 +478,7 @@ def provision() -> None:
         print("Verified: healthy tunnel and unauthenticated requests are redirected to Cloudflare Access.")
         print("Sign in with the configured administrator identity, then use the Runner Kit password and enable panel TOTP.")
         print("The Cloudflare API token was used only in memory and was not stored on this server.")
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         # Roll back only resources created during this invocation. Delete DNS first
         # so a failed DNS deletion never leaves an unprotected public hostname.
         try:
@@ -546,8 +546,8 @@ def remove() -> None:
     if state.get("managed_by") != "selfhosted-runner-kit":
         raise SetupError("The saved state is not recognized as a Runner Kit managed tunnel; refusing cleanup.")
     token = get_secret("Cloudflare API token with Tunnel, Access Apps/Policies and DNS edit permissions (input hidden): ").strip()
-    if not token:
-        raise SetupError("Cloudflare API token is required to remove provider resources safely.")
+    if not token or any(character.isspace() for character in token):
+        raise SetupError("Cloudflare API token is empty or contains whitespace.")
     keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
     # Remove the DNS route before the Access application. If DNS deletion fails,
     # keep the Access policy in place so the public hostname is never left unprotected.
@@ -595,6 +595,9 @@ def main() -> int:
             provision() if sys.argv[1] == "setup" else remove()
         finally:
             os.close(lock_fd)
+    except KeyboardInterrupt:
+        print("[remote-access] Interrupted. Any completed setup steps were rolled back where possible; retry remove if cleanup state was retained.", file=sys.stderr)
+        return 130
     except Exception as exc:
         print(f"[remote-access] ERROR: {exc}", file=sys.stderr)
         return 1
