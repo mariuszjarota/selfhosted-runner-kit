@@ -126,13 +126,14 @@ def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_
 
     monkeypatch.setattr(remote_access, "api_request", fake_api)
     remote_access.PANEL_DIR.mkdir()
-    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=true\n")
+    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=false\n")
     remote_access.provision()
 
     state = json.loads(remote_access.STATE_FILE.read_text())
     assert state["hostname"] == "runners.example.com"
     assert state["access_app_id"] == "app-1"
     assert remote_access.TOKEN_FILE.read_text().strip() == "eyJ-test-tunnel-token"
+    assert "COOKIE_SECURE=true" in (remote_access.PANEL_DIR / ".env").read_text()
     assert "api-token-never-persisted" not in remote_access.STATE_FILE.read_text()
     assert any(call[0] == "PUT" and call[1].endswith("/configurations") for call in calls if len(call) == 3)
     assert any(call[0] == "POST" and call[1].endswith("/access/apps") for call in calls if len(call) == 3)
@@ -141,20 +142,29 @@ def test_setup_provisions_api_resources_and_persists_only_tunnel_credential(tmp_
     assert access_index < dns_index
 
 
-def test_setup_refuses_insecure_cookie_configuration(tmp_path, monkeypatch):
+def test_setup_restores_cookie_setting_when_local_panel_is_unhealthy(tmp_path, monkeypatch):
     monkeypatch.setattr(remote_access.os, "geteuid", lambda: 0)
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access, "CONFIG_DIR", tmp_path / "etc-cloudflared")
     monkeypatch.setattr(remote_access, "STATE_FILE", remote_access.CONFIG_DIR / "state.json")
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
+    monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
+
+    def fake_run(command, **_kwargs):
+        status = 1 if command[0] == "curl" else 0
+        return subprocess.CompletedProcess(command, status, "", "")
+
+    monkeypatch.setattr(remote_access, "run", fake_run)
     remote_access.PANEL_DIR.mkdir()
-    (remote_access.PANEL_DIR / ".env").write_text("COOKIE_SECURE=false\n")
+    env_file = remote_access.PANEL_DIR / ".env"
+    env_file.write_text("COOKIE_SECURE=false\nOTHER=value\n")
     try:
         remote_access.provision()
     except remote_access.SetupError as exc:
-        assert "COOKIE_SECURE=true" in str(exc)
+        assert "local panel is not healthy" in str(exc)
     else:
-        raise AssertionError("Remote access was allowed with insecure cookies")
+        raise AssertionError("Setup continued with an unhealthy panel")
+    assert env_file.read_text() == "COOKIE_SECURE=false\nOTHER=value\n"
 
 
 def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, monkeypatch):
