@@ -13,7 +13,7 @@ if [[ -f /etc/cloudflared/selfhosted-runner-kit/state.json ]]; then
   else
     systemctl disable --now selfhosted-runner-kit-tunnel.service 2>/dev/null || true
     rm -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service /etc/cloudflared/selfhosted-runner-kit/tunnel.token
-    echo "Cloudflare resources were retained. State remains at /etc/cloudflared/selfhosted-runner-kit/state.json; rerun the Runner Kit remote_access.py remove command after reinstalling to clean them up."
+    echo "Cloudflare resources were retained. State remains at /etc/cloudflared/selfhosted-runner-kit/state.json; after reinstalling, run: sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove"
     systemctl daemon-reload
   fi
 elif [[ -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service || -f /etc/cloudflared/selfhosted-runner-kit/tunnel.token || -f /etc/cloudflared/tunnel.token ]]; then

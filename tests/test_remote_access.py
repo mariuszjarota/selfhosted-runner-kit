@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -684,3 +685,47 @@ def test_rotate_keeps_existing_connector_when_new_token_cannot_be_retrieved(tmp_
     assert remote_access.TOKEN_FILE.read_text() == "eyJ-old-tunnel-token"
     assert not any(command[:2] == ["systemctl", "stop"] for command in actions)
     assert not any(command[:2] == ["systemctl", "start"] for command in actions)
+
+
+
+def test_remote_access_commands_use_python_entrypoint_and_shell_wrapper():
+    """Guard every shipped command and recovery instruction against interpreter mismatches."""
+    installer = (ROOT / "scripts" / "install.sh").read_text()
+    wrapper = (ROOT / "scripts" / "remote-access.sh").read_text()
+    docs = (ROOT / "docs" / "REMOTE_ACCESS.md").read_text()
+    uninstaller = (ROOT / "scripts" / "uninstall.sh").read_text()
+    updater = (ROOT / "scripts" / "updater.py").read_text()
+
+    # Public install and recovery commands must use the shell wrapper. The
+    # wrapper translates its install alias to the Python CLI's "setup" action.
+    assert 'bash "$DIR/scripts/remote-access.sh" install' in installer
+    assert "sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh install" in docs
+    assert 'sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove' in uninstaller
+    assert 'install|setup) cmd_install ;;' in wrapper
+    assert 'python3 "$DIR/scripts/remote_access.py" setup' in wrapper
+    assert 'python3 "$DIR/scripts/remote_access.py" rotate' in wrapper
+    assert 'python3 "$DIR/scripts/remote_access.py" remove' in wrapper
+    assert 'MANAGED_PATHS = ("app", "scripts", "systemd", "docs' in updater
+
+    # Scan all shipped text/configuration files, not only the primary README
+    # path: this includes scripts, updater/recovery output, docs, systemd and CI.
+    text_suffixes = {".py", ".sh", ".md", ".yml", ".yaml", ".toml", ".service", ".timer", ".path", ".txt"}
+    shipped_text = (
+        path for path in ROOT.rglob("*")
+        if path.is_file()
+        and (path.suffix in text_suffixes or path.name == "README")
+        and not any(part in {".git", ".venv", "__pycache__"} for part in path.parts)
+    )
+    invalid_invocation = re.compile(r"\bbash\s+(?:\S*/)?remote_access\.py\b")
+    for path in shipped_text:
+        content = path.read_text(encoding="utf-8")
+        assert not invalid_invocation.search(content), f"Python module invoked through Bash in {path.relative_to(ROOT)}"
+
+    # Every shell-wrapper delegation must explicitly select the Python 3 CLI.
+    delegated = [
+        line.strip()
+        for line in wrapper.splitlines()
+        if "remote_access.py" in line
+    ]
+    assert len(delegated) == 3
+    assert all(re.match(r"python3\s+", line) for line in delegated)
