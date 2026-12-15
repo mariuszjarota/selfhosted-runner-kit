@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Mariusz Jarota
+# SPDX-License-Identifier: GPL-2.0
+"""Provision and remove the Runner Kit Cloudflare Tunnel integration."""
+from __future__ import annotations
+
+import fcntl
+import getpass
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+API = "https://api.cloudflare.com/client/v4"
+CONFIG_DIR = Path("/etc/cloudflared")
+TOKEN_FILE = CONFIG_DIR / "tunnel.token"
+STATE_FILE = CONFIG_DIR / "selfhosted-runner-kit.json"
+SERVICE_FILE = Path("/etc/systemd/system/selfhosted-runner-kit-tunnel.service")
+SERVICE = "selfhosted-runner-kit-tunnel"
+LOCK_FILE = Path("/run/lock/selfhosted-runner-kit-remote-access.lock")
+ORIGIN = "http://127.0.0.1:8080"
+PANEL_DIR = Path("/opt/selfhosted-runner-kit")
+HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+class SetupError(RuntimeError):
+    """An actionable, secret-safe setup failure."""
+
+
+def validate_inputs(zone: str, hostname: str, email: str) -> tuple[str, str, str]:
+    zone = zone.strip().lower().rstrip(".")
+    hostname = hostname.strip().lower().rstrip(".")
+    email = email.strip().lower()
+    try:
+        zone = zone.encode("idna").decode("ascii")
+        hostname = hostname.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise SetupError("The domain name is not valid IDNA.") from exc
+    if not HOSTNAME_RE.fullmatch(zone) or not HOSTNAME_RE.fullmatch(hostname):
+        raise SetupError("Enter a valid DNS zone and fully qualified hostname.")
+    if hostname != zone and not hostname.endswith("." + zone):
+        raise SetupError("The hostname must belong to the selected Cloudflare zone.")
+    if not EMAIL_RE.fullmatch(email):
+        raise SetupError("Enter a valid administrator email address.")
+    return zone, hostname, email
+
+
+def build_tunnel_config(hostname: str) -> dict:
+    return {"config": {"ingress": [
+        {"hostname": hostname, "service": ORIGIN},
+        {"service": "http_status:404"},
+    ]}}
+
+
+def build_access_app_payload(hostname: str, email: str) -> dict:
+    return {
+        "name": "Self-hosted Runner Kit - " + hostname,
+        "domain": hostname,
+        "type": "self_hosted",
+        "session_duration": "12h",
+        "mfa_config": {
+            "mfa_disabled": False,
+            "session_duration": "1h",
+            "allowed_authenticators": ["totp", "security_key"],
+        },
+        "policies": [{
+            "name": "Runner Kit administrators - " + hostname,
+            "decision": "allow",
+            "include": [{"email": {"email": email}}],
+            "exclude": [],
+            "require": [],
+        }],
+    }
+
+
+def atomic_secret(path: Path, value: str) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    fd, temp_name = tempfile.mkstemp(prefix=".runner-kit-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(value)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, path)
+        os.chown(path, 0, 0)
+        os.chmod(path, 0o600)
+    except Exception:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def api_request(token: str, method: str, path: str, payload: dict | None = None):
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        API + path,
+        data=body,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "selfhosted-runner-kit/remote-access",
+        },
+    )
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code == 429 or 500 <= exc.code <= 599
+            if retryable and attempt < 2:
+                time.sleep(2**attempt)
+                continue
+            try:
+                detail = json.loads(exc.read().decode("utf-8"))
+                messages = "; ".join(str(item.get("message", "")) for item in detail.get("errors", []))
+            except (ValueError, AttributeError):
+                messages = ""
+            raise SetupError(f"Cloudflare API returned HTTP {exc.code}" + (f": {messages}" if messages else ".")) from None
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            if attempt < 2:
+                time.sleep(2**attempt)
+                continue
+            raise SetupError(f"Cloudflare API request failed ({type(exc).__name__}). Check DNS and outbound HTTPS.") from None
+    if not isinstance(result, dict) or not result.get("success"):
+        messages = "; ".join(str(item.get("message", "")) for item in result.get("errors", [])) if isinstance(result, dict) else ""
+        raise SetupError("Cloudflare rejected the request or returned an incomplete response" + (f": {messages}" if messages else "."))
+    return result.get("result")
+
+
+def run(command: list[str], *, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    if check and result.returncode:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise SetupError(f"Command failed: {command[0]} (exit {result.returncode}). " + (detail[-1] if detail else ""))
+    return result
+
+
+def write_service() -> None:
+    cloudflared = shutil.which("cloudflared") or "/usr/bin/cloudflared"
+    if not Path(cloudflared).is_file():
+        raise SetupError("cloudflared is not installed. Install it from Cloudflare's signed APT repository first.")
+    content = f"""[Unit]
+Description=Self-hosted Runner Kit Cloudflare Tunnel
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+ExecStartPre=/usr/bin/test -s {TOKEN_FILE}
+ExecStart={cloudflared} tunnel --no-autoupdate run --token-file {TOKEN_FILE}
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={CONFIG_DIR}
+
+[Install]
+WantedBy=multi-user.target
+"""
+    SERVICE_FILE.write_text(content, encoding="utf-8")
+    os.chown(SERVICE_FILE, 0, 0)
+    os.chmod(SERVICE_FILE, 0o644)
+    run(["systemctl", "daemon-reload"])
+
+
+def verify_public_access(hostname: str) -> None:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    request = urllib.request.Request(f"https://{hostname}/", headers={"User-Agent": "Runner-Kit-Access-Check/1.0"})
+    try:
+        response = opener.open(request, timeout=15)
+        status, headers = response.status, response.headers
+    except urllib.error.HTTPError as exc:
+        status, headers = exc.code, exc.headers
+    except (urllib.error.URLError, TimeoutError, ssl.SSLError) as exc:
+        raise SetupError(f"Public HTTPS verification failed ({type(exc).__name__}).") from None
+    location = headers.get("Location", "")
+    if status != 302 or "/cdn-cgi/access/login/" not in location:
+        raise SetupError(
+            "The hostname did not return the expected Cloudflare Access login redirect "
+            f"(HTTP {status}). The tunnel may still be propagating or Access is not enforcing the policy."
+        )
+
+
+def provision() -> None:
+    if os.geteuid() != 0:
+        raise SetupError("Run with sudo: sudo bash scripts/remote-access.sh install")
+    if STATE_FILE.exists() or SERVICE_FILE.exists():
+        raise SetupError("A Runner Kit tunnel is already configured. Use status, rotate, or remove first.")
+    env_file = PANEL_DIR / ".env"
+    if not env_file.is_file():
+        raise SetupError("The panel must be installed at /opt/selfhosted-runner-kit first.")
+    if not re.search(r"(?m)^COOKIE_SECURE=true\s*$", env_file.read_text(encoding="utf-8")):
+        raise SetupError("COOKIE_SECURE=true must be set before remote access is enabled. Run the guided shell command, which updates and restores this setting safely.")
+    if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode:
+        raise SetupError("The local panel is not healthy at 127.0.0.1:8080. Start it before remote setup.")
+
+    print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
+    print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access Apps and Policies Edit; Identity Providers Read; Zone: DNS Edit and Zone Read.")
+    zone, hostname, email = validate_inputs(
+        input("Cloudflare zone (for example example.com): "),
+        input("Public hostname (for example runners.example.com): "),
+        input("Administrator email allowed by Cloudflare Access: "),
+    )
+    token = getpass.getpass("Cloudflare API token (input hidden): ").strip()
+    if not token or any(character.isspace() for character in token):
+        raise SetupError("Cloudflare API token is empty or contains whitespace.")
+
+    created: dict[str, str] = {}
+    try:
+        zones = api_request(token, "GET", "/zones?" + urllib.parse.urlencode({"name": zone, "status": "active", "per_page": 50}))
+        matching = [item for item in zones if item.get("name", "").lower() == zone]
+        if len(matching) != 1:
+            raise SetupError("The token cannot find exactly one active Cloudflare zone. Check Zone Read permission and zone ownership.")
+        zone_info = matching[0]
+        account_id, zone_id = zone_info.get("account", {}).get("id"), zone_info.get("id")
+        if not account_id or not zone_id:
+            raise SetupError("Cloudflare did not return the account and zone identifiers.")
+        identity_providers = api_request(token, "GET", f"/accounts/{account_id}/access/identity_providers?per_page=100")
+        if not identity_providers:
+            raise SetupError("Configure at least one Cloudflare Access identity provider (for example One-time PIN) before enabling remote access.")
+
+        existing_dns = api_request(token, "GET", f"/zones/{zone_id}/dns_records?" + urllib.parse.urlencode({"name": hostname, "per_page": 100}))
+        if existing_dns:
+            raise SetupError("A DNS record already exists for this hostname. Choose another hostname; existing records are never overwritten.")
+        existing_apps = api_request(token, "GET", f"/accounts/{account_id}/access/apps?" + urllib.parse.urlencode({"domain": hostname, "exact": "true", "per_page": 100}))
+        if any(app.get("domain", "").lower() == hostname for app in existing_apps):
+            raise SetupError("A Cloudflare Access application already protects this hostname. Choose another hostname or remove the existing app first.")
+
+        tunnel_name = "runner-kit-" + uuid.uuid4().hex[:10]
+        tunnel = api_request(token, "POST", f"/accounts/{account_id}/cfd_tunnel", {"name": tunnel_name, "config_src": "cloudflare"})
+        if not isinstance(tunnel, dict) or not tunnel.get("id"):
+            raise SetupError("Cloudflare created no usable tunnel identifier; check the account and API response.")
+        created["tunnel_id"] = tunnel["id"]
+        tunnel_id = tunnel["id"]
+        api_request(token, "PUT", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations", build_tunnel_config(hostname))
+        dns = api_request(token, "POST", f"/zones/{zone_id}/dns_records", {
+            "type": "CNAME", "name": hostname, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1
+        })
+        if not isinstance(dns, dict) or not dns.get("id"):
+            raise SetupError("Cloudflare did not return the created DNS record identifier.")
+        created["dns_record_id"] = dns["id"]
+        access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", build_access_app_payload(hostname, email))
+        if not isinstance(access, dict) or not access.get("id"):
+            raise SetupError("Cloudflare did not return the created Access application identifier.")
+        created["access_app_id"] = access["id"]
+        tunnel_token = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token")
+        if not isinstance(tunnel_token, str) or not tunnel_token.startswith("eyJ") or any(character.isspace() for character in tunnel_token):
+            raise SetupError("Cloudflare returned an invalid tunnel token.")
+
+        CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chown(CONFIG_DIR, 0, 0)
+        os.chmod(CONFIG_DIR, 0o700)
+        atomic_secret(TOKEN_FILE, tunnel_token)
+        state = {
+            "managed_by": "selfhosted-runner-kit",
+            "account_id": account_id,
+            "zone_id": zone_id,
+            "hostname": hostname,
+            "tunnel_id": tunnel_id,
+            "dns_record_id": created["dns_record_id"],
+            "access_app_id": created["access_app_id"],
+        }
+        atomic_secret(STATE_FILE, json.dumps(state, sort_keys=True))
+        write_service()
+        run(["systemctl", "enable", "--now", SERVICE])
+
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            tunnel_status = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}")
+            if tunnel_status.get("status") == "healthy":
+                break
+            time.sleep(5)
+        else:
+            raise SetupError("The tunnel connector did not become healthy within 120 seconds.")
+
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            try:
+                verify_public_access(hostname)
+                break
+            except SetupError:
+                time.sleep(5)
+        else:
+            raise SetupError("Tunnel is connected, but public HTTPS/Cloudflare Access verification did not pass within 120 seconds.")
+        print(f"Remote access provisioned: https://{hostname}")
+        print("Verified: healthy tunnel and unauthenticated requests are redirected to Cloudflare Access.")
+        print("Sign in with the configured administrator identity, then use the Runner Kit password and enable panel TOTP.")
+        print("The Cloudflare API token was used only in memory and was not stored on this server.")
+    except Exception:
+        # Roll back only resources created during this invocation; never delete pre-existing DNS or Access objects.
+        try:
+            run(["systemctl", "disable", "--now", SERVICE], check=False)
+            SERVICE_FILE.unlink(missing_ok=True)
+            run(["systemctl", "daemon-reload"], check=False)
+        except Exception:
+            pass
+        TOKEN_FILE.unlink(missing_ok=True)
+        STATE_FILE.unlink(missing_ok=True)
+        for key, endpoint in (
+            ("access_app_id", f"/accounts/{locals().get('account_id', '')}/access/apps/"),
+            ("dns_record_id", f"/zones/{locals().get('zone_id', '')}/dns_records/"),
+            ("tunnel_id", f"/accounts/{locals().get('account_id', '')}/cfd_tunnel/"),
+        ):
+            if key in created:
+                try:
+                    api_request(token, "DELETE", endpoint + created[key])
+                except Exception:
+                    print(f"WARNING: Cloudflare cleanup failed for {key}; remove that resource from the dashboard.", file=sys.stderr)
+        raise
+    finally:
+        token = ""
+        tunnel_token = "" if "tunnel_token" in locals() else ""
+
+
+def remove() -> None:
+    if os.geteuid() != 0:
+        raise SetupError("Run with sudo.")
+    if not STATE_FILE.exists():
+        if SERVICE_FILE.exists() or TOKEN_FILE.exists():
+            run(["systemctl", "disable", "--now", SERVICE], check=False)
+            SERVICE_FILE.unlink(missing_ok=True)
+            TOKEN_FILE.unlink(missing_ok=True)
+            try:
+                CONFIG_DIR.rmdir()
+            except OSError:
+                pass
+            run(["systemctl", "daemon-reload"])
+            print("Legacy local tunnel connector removed. This older installation did not save Cloudflare resource IDs; delete its tunnel, hostname route, DNS record and Access app in Cloudflare before reusing that hostname.")
+            return
+        raise SetupError("No managed Cloudflare Tunnel state was found.")
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    if state.get("managed_by") != "selfhosted-runner-kit":
+        raise SetupError("The saved state is not recognized as a Runner Kit managed tunnel; refusing cleanup.")
+    token = getpass.getpass("Cloudflare API token with Tunnel, Access Apps/Policies and DNS edit permissions (input hidden): ").strip()
+    if not token:
+        raise SetupError("Cloudflare API token is required to remove provider resources safely.")
+    errors = []
+    for path in (
+        f"/accounts/{state['account_id']}/access/apps/{state['access_app_id']}",
+        f"/zones/{state['zone_id']}/dns_records/{state['dns_record_id']}",
+        f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}",
+    ):
+        try:
+            api_request(token, "DELETE", path)
+        except SetupError as exc:
+            if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
+                errors.append(str(exc))
+    token = ""
+    if errors:
+        raise SetupError("Cloudflare cleanup was incomplete; local service and credentials were retained for retry. " + " | ".join(errors))
+    run(["systemctl", "disable", "--now", SERVICE], check=False)
+    SERVICE_FILE.unlink(missing_ok=True)
+    TOKEN_FILE.unlink(missing_ok=True)
+    STATE_FILE.unlink(missing_ok=True)
+    try:
+        CONFIG_DIR.rmdir()
+    except OSError:
+        pass
+    run(["systemctl", "daemon-reload"])
+    print("Cloudflare Access application, DNS record, tunnel, local service and local credentials removed.")
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1] not in {"setup", "remove"}:
+        print("Usage: remote_access.py setup|remove", file=sys.stderr)
+        return 2
+    try:
+        LOCK_FILE.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        lock_fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SetupError("Another remote-access setup or removal operation is already running.") from None
+            provision() if sys.argv[1] == "setup" else remove()
+        finally:
+            os.close(lock_fd)
+    except Exception as exc:
+        print(f"[remote-access] ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
