@@ -117,7 +117,7 @@ The earlier PR #4 implementation stored only a tunnel token and did not retain C
 - **Access identity provider missing:** configure an Access identity provider (One-time PIN or your organization IdP) before running the wizard.
 - **Permission denied:** recreate the API token with the exact account and zone scopes above. Do not broaden it to a Global API Key.
 - **Hostname already exists:** choose a different hostname or deliberately remove the existing DNS record/Access app yourself. The wizard never overwrites unrelated resources.
-- **Panel origin is unhealthy:** run cd /opt/selfhosted-runner-kit && sudo docker compose ps and curl -fsS http://127.0.0.1:8080/healthz.
+- **Panel origin is unhealthy:** the wizard starts the Compose panel service and polls `/healthz` for up to 180 seconds. On failure it prints the Compose service state and the last 80 panel log lines with common credential formats redacted. Review those diagnostics, then run `cd /opt/selfhosted-runner-kit && sudo docker compose ps --all && sudo docker compose logs --tail=100 panel`; correct the reported Docker, configuration, or application error and rerun `sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh install`. The panel is started if stopped; existing Cloudflare resources are not recreated by a failed local readiness check.
 - **Tunnel is not healthy:** inspect sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh logs, outbound DNS/HTTPS, and Cloudflare's connector status.
 - **Public HTTPS check fails:** wait for DNS propagation, verify the Cloudflare hostname route, and confirm the Access application protects the exact hostname.
 - **Browser loops at login:** verify the Access identity provider, allowed email, MFA configuration, and COOKIE_SECURE=true.
