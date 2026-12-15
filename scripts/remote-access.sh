@@ -4,8 +4,9 @@
 set -Eeuo pipefail
 
 readonly DIR="/opt/selfhosted-runner-kit"
-readonly CONFIG_DIR="/etc/cloudflared"
+readonly CONFIG_DIR="/etc/cloudflared/selfhosted-runner-kit"
 readonly CREDENTIAL_FILE="${CONFIG_DIR}/tunnel.token"
+readonly LEGACY_CREDENTIAL_FILE="/etc/cloudflared/tunnel.token"
 readonly SERVICE_FILE="/etc/systemd/system/selfhosted-runner-kit-tunnel.service"
 readonly SERVICE_NAME="selfhosted-runner-kit-tunnel"
 
@@ -59,7 +60,7 @@ cmd_install() {
   require_root
   [[ -t 0 ]] || die "Run this command interactively to enter Cloudflare details and a hidden API token."
   [[ -f "$DIR/compose.yaml" && -f "$DIR/.env" ]] || die "Install the panel first at $DIR."
-  [[ ! -e "$SERVICE_FILE" && ! -e "$CONFIG_DIR/selfhosted-runner-kit.json" && ! -e "$CREDENTIAL_FILE" ]] || die "Remote access or an unmanaged tunnel credential is already present; use status or remove first."
+  [[ ! -e "$SERVICE_FILE" && ! -e "$CONFIG_DIR/state.json" && ! -e "$CREDENTIAL_FILE" && ! -e "$LEGACY_CREDENTIAL_FILE" ]] || die "Remote access or an unmanaged tunnel credential is already present; use status or remove first."
 
   install_cloudflared
   python3 "$DIR/scripts/remote_access.py" setup
