@@ -53,7 +53,7 @@ The wizard derives the account and zone IDs from the active zone and then automa
 - creates a remotely managed Cloudflare Tunnel and configures its only ingress to http://127.0.0.1:8080;
 - creates the Access application with an exact-email allow policy and MFA enabled, then publishes the proxied DNS CNAME only after the policy exists;
 - installs cloudflared from Cloudflare's signed APT repository;
-- writes the tunnel token and integration metadata under /etc/cloudflared with root-only permissions;
+- writes the tunnel token and integration metadata under /etc/cloudflared/selfhosted-runner-kit with root-only permissions;
 - installs and enables the systemd service, waits for a healthy tunnel, and verifies that the public HTTPS hostname redirects unauthenticated requests to the Cloudflare Access login flow.
 
 The installer switches COOKIE_SECURE=true and recreates the panel before provisioning. If provisioning fails, it restores the previous .env and panel configuration. Existing DNS records are never overwritten. Newly created Cloudflare resources are rolled back when a later setup step fails; if Cloudflare itself rejects rollback, the error names the resource that needs manual cleanup.
@@ -105,7 +105,7 @@ To delete the Cloudflare Access application, DNS record, tunnel, local systemd s
 
 The command asks for a scoped Cloudflare API token with the same permissions used during setup. It removes only the resources recorded in the root-owned Runner Kit state file. If any Cloudflare deletion fails, it retains local state and credentials so cleanup can be retried. The panel and its database remain installed and locally accessible. It then asks whether COOKIE_SECURE=true should be kept for another HTTPS reverse proxy; the default resets it to false and recreates the panel so local HTTP sign-in continues to work.
 
-To stop remote access temporarily without deleting Cloudflare resources, use stop or disable the systemd service. Do not delete /etc/cloudflared/selfhosted-runner-kit.json manually; it identifies the exact Cloudflare resources owned by this integration.
+To stop remote access temporarily without deleting Cloudflare resources, use stop or disable the systemd service. Do not delete /etc/cloudflared/selfhosted-runner-kit/state.json manually; it identifies the exact Cloudflare resources owned by this integration.
 
 ### Upgrade from the earlier token-only integration
 
@@ -126,6 +126,6 @@ The earlier PR #4 implementation stored only a tunnel token and did not retain C
 ## Security boundaries
 
 - The public hostname is protected by Cloudflare Access and the panel's own authentication. Cloudflare Access is an additional perimeter control, not a replacement for the Runner Kit password.
-- Tunnel token and state files are root-owned and mode 0600; /etc/cloudflared is root-owned and mode 0700. The Cloudflare API token is not persisted.
+- Tunnel token and state files are root-owned and mode 0600; /etc/cloudflared/selfhosted-runner-kit is root-owned and mode 0700. Other cloudflared configurations under /etc/cloudflared are left untouched. The Cloudflare API token is not persisted.
 - The panel remains loopback-bound. No inbound firewall ports are opened, and the tunnel routes only the panel origin.
 - Cloudflare resources are removed only when their IDs are present in the integration's root-owned state file. Existing user DNS records and unrelated Access applications are not changed.
