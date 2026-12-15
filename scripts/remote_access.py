@@ -713,7 +713,7 @@ def main() -> int:
         finally:
             os.close(lock_fd)
     except KeyboardInterrupt:
-        print("[remote-access] Interrupted. Any completed setup steps were rolled back where possible; retry remove if cleanup state was retained.", file=sys.stderr)
+        print("[remote-access] Interrupted. Setup attempts roll back created resources where possible; rerun rotate after an interrupted token rotation to reconcile the connector.", file=sys.stderr)
         return 130
     except Exception as exc:
         print(f"[remote-access] ERROR: {exc}", file=sys.stderr)
