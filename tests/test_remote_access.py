@@ -292,7 +292,7 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
         "managed_by": "selfhosted-runner-kit", "account_id": "account-1", "zone_id": "zone-1",
-        "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "hostname": "runners.example.com", "tunnel_id": "tunnel-1", "tunnel_name": "runner",
         "dns_record_id": "dns-1", "access_app_id": "app-1",
     }))
     deleted = []
@@ -443,7 +443,7 @@ def test_remove_keeps_access_policy_if_dns_deletion_fails(tmp_path, monkeypatch)
     remote_access.TOKEN_FILE.write_text("eyJ-secret-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
         "managed_by": "selfhosted-runner-kit", "account_id": "account-1", "zone_id": "zone-1",
-        "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "hostname": "runners.example.com", "tunnel_id": "tunnel-1", "tunnel_name": "runner",
         "dns_record_id": "dns-1", "access_app_id": "app-1",
     }))
     deleted = []
@@ -516,7 +516,7 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
     remote_access.TOKEN_FILE.write_text("eyJ-old-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
         "managed_by": "selfhosted-runner-kit", "account_id": "account-1",
-        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1", "tunnel_name": "runner",
     }))
     remote_access.SERVICE_FILE.parent.mkdir()
     remote_access.SERVICE_FILE.write_text("[Service]\n")
@@ -524,7 +524,7 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
     remote_access.rotate()
 
     expected_secret = remote_access.base64.b64encode(b"x" * 32).decode("ascii")
-    assert api_calls[0] == ("api-token", "PATCH", "/accounts/account-1/cfd_tunnel/tunnel-1", {"tunnel_secret": expected_secret})
+    assert api_calls[0] == ("api-token", "PATCH", "/accounts/account-1/cfd_tunnel/tunnel-1", {"name": "runner", "tunnel_secret": expected_secret})
     assert api_calls[1][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1/token")
     assert api_calls[2][1:] == ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections", None)
     assert api_calls[3][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1")
@@ -563,7 +563,7 @@ def test_rotate_keeps_existing_connector_when_new_token_cannot_be_retrieved(tmp_
     remote_access.TOKEN_FILE.write_text("eyJ-old-tunnel-token")
     remote_access.STATE_FILE.write_text(json.dumps({
         "managed_by": "selfhosted-runner-kit", "account_id": "account-1",
-        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1",
+        "zone_id": "zone-1", "hostname": "runners.example.com", "tunnel_id": "tunnel-1", "tunnel_name": "runner",
     }))
     remote_access.SERVICE_FILE.parent.mkdir()
     remote_access.SERVICE_FILE.write_text("[Service]\n")
