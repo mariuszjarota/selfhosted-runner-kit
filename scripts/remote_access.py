@@ -28,6 +28,7 @@ TOKEN_FILE = CONFIG_DIR / "tunnel.token"
 STATE_FILE = CONFIG_DIR / "state.json"
 LEGACY_TOKEN_FILE = Path("/etc/cloudflared/tunnel.token")
 SERVICE_FILE = Path("/etc/systemd/system/selfhosted-runner-kit-tunnel.service")
+CLOUDFLARED_BIN = Path("/usr/bin/cloudflared")
 SERVICE = "selfhosted-runner-kit-tunnel"
 LOCK_FILE = Path("/run/lock/selfhosted-runner-kit-remote-access.lock")
 ORIGIN = "http://127.0.0.1:8080"
