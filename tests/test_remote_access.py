@@ -199,7 +199,13 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
         if method == "POST" and path.endswith("/cfd_tunnel"):
             return {"id": "tunnel-created"}
         if method == "PUT":
-            raise remote_access.SetupError("simulated configuration failure")
+            return {}
+        if method == "POST" and path.endswith("/access/apps"):
+            return {"id": "app-created"}
+        if method == "POST" and path.endswith("/dns_records"):
+            return {"id": "dns-created"}
+        if method == "GET" and path.endswith("/tunnel-created/token"):
+            raise remote_access.SetupError("simulated token retrieval failure")
         return {}
 
     monkeypatch.setattr(remote_access, "api_request", failing_api)
@@ -208,11 +214,16 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
     try:
         remote_access.provision()
     except remote_access.SetupError as exc:
-        assert "simulated configuration failure" in str(exc)
+        assert "simulated token retrieval failure" in str(exc)
     else:
         raise AssertionError("Provisioning failure was not surfaced")
-    assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created") in calls
-    assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created/connections") in calls
+    deleted = [(method, path) for method, path in calls if method == "DELETE"]
+    assert deleted == [
+        ("DELETE", "/zones/zone-1/dns_records/dns-created"),
+        ("DELETE", "/accounts/account-1/access/apps/app-created"),
+        ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created/connections"),
+        ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created"),
+    ]
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.STATE_FILE.exists()
 
