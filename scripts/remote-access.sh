@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: GPL-2.0
 set -Eeuo pipefail
 
-readonly CONFIG_DIR="/etc/cloudflared"
+readonly DIR="/opt/selfhosted-runner-kit"
+readonly CONFIG_DIR="/etc/cloudflared/selfhosted-runner-kit"
 readonly CREDENTIAL_FILE="${CONFIG_DIR}/tunnel.token"
+readonly LEGACY_CREDENTIAL_FILE="/etc/cloudflared/tunnel.token"
 readonly SERVICE_FILE="/etc/systemd/system/selfhosted-runner-kit-tunnel.service"
 readonly SERVICE_NAME="selfhosted-runner-kit-tunnel"
-readonly ORIGIN="http://127.0.0.1:8080"
 
 log() { printf '[remote-access] %s\n' "$*"; }
 die() { printf '[remote-access] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -18,19 +19,21 @@ usage() {
 Usage: sudo bash scripts/remote-access.sh <command>
 
 Commands:
-  install   Configure an opt-in Cloudflare Tunnel using a tunnel token
+  install   Run the guided Cloudflare API setup wizard
+  setup     Alias for install
   status    Show tunnel service status without displaying credentials
   start     Start the tunnel service
-  stop      Stop the tunnel service
+  stop      Stop the tunnel service (keeps configuration)
   restart   Restart the tunnel service
   logs      Show recent tunnel logs
-  rotate    Replace the tunnel token securely
-  remove    Disable and remove tunnel configuration (keeps application data)
+  rotate    Install a newly rotated token copied from Cloudflare (hidden input)
+  remove    Delete the managed Cloudflare app, DNS record, tunnel and local service
 EOF
 }
 
 install_cloudflared() {
   if [[ -x /usr/bin/cloudflared ]]; then
+    dpkg-query -S /usr/bin/cloudflared | grep -q '^cloudflared:' || die "/usr/bin/cloudflared is not owned by the Cloudflare APT package. Remove the unmanaged binary and rerun setup."
     /usr/bin/cloudflared --version
     return
   fi
@@ -53,94 +56,15 @@ install_cloudflared() {
   /usr/bin/cloudflared --version
 }
 
-read_token() {
-  local token confirm tmp
-  printf '%s' "Paste the Cloudflare Tunnel token (input hidden): "
-  IFS= read -r -s token || die "Could not read tunnel token."
-  printf '\n'
-  [[ -n "$token" && "$token" != *[$'\r\n ']* ]] || die "Token is empty or contains whitespace."
-  if [[ "${1:-}" == rotate ]]; then
-    printf '%s' "Confirm the new token (input hidden): "
-    IFS= read -r -s confirm || die "Could not read token confirmation."
-    printf '\n'
-    [[ "$token" == "$confirm" ]] || die "Tokens do not match."
-    unset confirm
-  fi
-  install -d -o root -g root -m 0700 "$CONFIG_DIR"
-  tmp="$(mktemp "${CONFIG_DIR}/.token.XXXXXX")"
-  trap 'rm -f "$tmp"' RETURN
-  printf '%s' "$token" > "$tmp"
-  chmod 0600 "$tmp"
-  chown root:root "$tmp"
-  mv -f "$tmp" "$CREDENTIAL_FILE"
-  trap - RETURN
-  unset token
-}
-
-write_service() {
-  cat > "$SERVICE_FILE" <<EOF
-[Unit]
-Description=Self-hosted Runner Kit Cloudflare Tunnel
-Wants=network-online.target docker.service
-After=network-online.target docker.service
-
-[Service]
-Type=simple
-User=root
-Group=root
-UMask=0077
-ExecStartPre=/usr/bin/test -s ${CREDENTIAL_FILE}
-ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file ${CREDENTIAL_FILE}
-Restart=on-failure
-RestartSec=5s
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=strict
-ReadWritePaths=${CONFIG_DIR}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  chown root:root "$SERVICE_FILE"
-  chmod 0644 "$SERVICE_FILE"
-  systemctl daemon-reload
-}
-
-verify_origin() {
-  command -v curl >/dev/null 2>&1 || die "curl is required."
-  curl --fail --silent --show-error --max-time 5 "${ORIGIN}/healthz" >/dev/null || die "Panel origin ${ORIGIN} is not healthy. Start the panel before enabling the tunnel."
-}
-
 cmd_install() {
   require_root
-  [[ -t 0 ]] || die "Run this command interactively so the tunnel token can be entered without echo."
-  [[ -f /opt/selfhosted-runner-kit/compose.yaml ]] || die "Install the panel first at /opt/selfhosted-runner-kit."
-  [[ -f /opt/selfhosted-runner-kit/.env ]] || die "Missing /opt/selfhosted-runner-kit/.env."
-  grep -Eq '^COOKIE_SECURE=true$' /opt/selfhosted-runner-kit/.env || die "Set COOKIE_SECURE=true in /opt/selfhosted-runner-kit/.env and recreate the panel before enabling remote access."
-  command -v systemctl >/dev/null 2>&1 || die "systemd is required."
-  [[ ! -e "$SERVICE_FILE" ]] || die "Tunnel service already exists; use status or rotate instead of reinstalling."
-  verify_origin
-  log "Before continuing, create a Cloudflare Tunnel and configure its public hostname."
-  log "Create a Cloudflare Access self-hosted application and an allow policy for your administrators."
-  log "Route only your hostname to ${ORIGIN}; do not route Docker, runner, database, or health endpoints."
-  log "The panel's own password login remains required; enable TOTP as an additional control."
-  local access_confirm
-  read -r -p "Confirm Cloudflare Access is configured and unauthenticated access is denied [y/N]: " access_confirm
-  [[ "$access_confirm" == [yY] ]] || die "Configure and verify Cloudflare Access before enabling the tunnel."
-  unset access_confirm
-  install_cloudflared
-  read_token
-  write_service
-  systemctl enable "$SERVICE_NAME"
-  systemctl start "$SERVICE_NAME"
-  if ! systemctl is-active --quiet "$SERVICE_NAME"; then
-    journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
-    die "Tunnel service failed to start. Inspect journalctl -u $SERVICE_NAME."
-  fi
-  log "Tunnel service is active. Verify Cloudflare Access and end-to-end HTTPS before use."
-}
+  [[ -t 0 ]] || die "Run this command interactively to enter Cloudflare details and a hidden API token."
+  [[ -f "$DIR/compose.yaml" && -f "$DIR/.env" ]] || die "Install the panel first at $DIR."
+  [[ ! -e "$SERVICE_FILE" && ! -e "$CONFIG_DIR/state.json" && ! -e "$CREDENTIAL_FILE" && ! -e "$LEGACY_CREDENTIAL_FILE" ]] || die "Remote access or an unmanaged tunnel credential is already present; use status or remove first."
 
+  install_cloudflared
+  python3 "$DIR/scripts/remote_access.py" setup
+}
 cmd_status() {
   require_root
   if [[ ! -f "$SERVICE_FILE" ]]; then log "Tunnel is not installed."; return 0; fi
@@ -155,36 +79,19 @@ cmd_status() {
 
 cmd_rotate() {
   require_root
-  [[ -f "$SERVICE_FILE" && -f "$CREDENTIAL_FILE" ]] || die "Tunnel is not installed."
-  [[ -t 0 ]] || die "Run token rotation interactively so credentials are not exposed."
-  local backup
-  backup="$(mktemp "${CONFIG_DIR}/.previous-token.XXXXXX")"
-  chmod 0600 "$backup"
-  cp --preserve=mode,ownership "$CREDENTIAL_FILE" "$backup"
-  trap "rm -f '$backup'" EXIT
-  read_token rotate
-  if ! systemctl restart "$SERVICE_NAME" || ! systemctl is-active --quiet "$SERVICE_NAME"; then
-    install -o root -g root -m 0600 "$backup" "$CREDENTIAL_FILE"
-    systemctl restart "$SERVICE_NAME" || true
-    die "New token failed to start the tunnel; previous token restored. Inspect journalctl -u $SERVICE_NAME."
-  fi
-  rm -f "$backup"
-  trap - EXIT
-  log "New token installed. Confirm tunnel connectivity in Cloudflare before revoking the old token."
+  [[ -f "$CONFIG_DIR/state.json" && -f "$CREDENTIAL_FILE" && -f "$SERVICE_FILE" ]] || die "A complete managed tunnel installation is required."
+  [[ -x /usr/bin/cloudflared ]] || die "The package-managed cloudflared binary is missing; reinstall it before rotating the token."
+  [[ -t 0 ]] || die "Run token rotation interactively so the Cloudflare API token is never echoed."
+  python3 "$DIR/scripts/remote_access.py" rotate
 }
-
 cmd_remove() {
   require_root
-  if [[ -f "$SERVICE_FILE" ]]; then systemctl disable --now "$SERVICE_NAME" || true; fi
-  rm -f "$SERVICE_FILE" "$CREDENTIAL_FILE"
-  rmdir "$CONFIG_DIR" 2>/dev/null || true
-  systemctl daemon-reload
-  log "Tunnel service and local credentials removed. Delete/revoke the tunnel and hostname in Cloudflare separately."
+  python3 "$DIR/scripts/remote_access.py" remove
 }
 
 command="${1:-}"
 case "$command" in
-  install) cmd_install ;;
+  install|setup) cmd_install ;;
   status) cmd_status ;;
   start|stop|restart)
     require_root

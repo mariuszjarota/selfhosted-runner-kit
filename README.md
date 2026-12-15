@@ -6,7 +6,7 @@ The CI failure count covers failed `push` and manual `workflow_dispatch` runs on
 
 A lightweight single-host control panel for containerized GitHub Actions self-hosted runners. Designed for Debian/Ubuntu VPS instances, including low-memory hosts. It uses Docker Engine, SQLite, FastAPI and the myoung34/github-runner image.
 
-> **Security notice:** the application controls the Docker daemon. Treat it as root-equivalent. Keep it bound to localhost, put it behind an HTTPS reverse proxy, use a dedicated host, and never expose the Docker socket or unauthenticated panel to the Internet.
+> **Security notice:** the application controls the Docker daemon. Treat it as root-equivalent. Keep it bound to localhost, use Cloudflare Access or another authenticated HTTPS perimeter for remote access, use a dedicated host, and never expose the Docker socket or unauthenticated panel to the Internet.
 
 ## Features
 
@@ -30,7 +30,7 @@ cd selfhosted-runner-kit
 sudo bash scripts/install.sh
 ~~~
 
-The installer installs the official Docker Engine/Compose plugin when needed, creates swap on small-memory systems when possible, asks for a master password, builds the control image, and starts the service. It prints the local URL (http://127.0.0.1:8080). The panel is intentionally not published on a public interface.
+The installer installs the official Docker Engine/Compose plugin when needed, creates swap on small-memory systems when possible, asks for a master password, builds the control image, and starts the service. At the end it offers optional guided Cloudflare Tunnel provisioning: the wizard creates the tunnel, hostname route, DNS record and Cloudflare Access email policy through the API. If declined, the panel remains local-only at http://127.0.0.1:8080. The panel is never published directly on a public interface.
 
 ## First runner
 
