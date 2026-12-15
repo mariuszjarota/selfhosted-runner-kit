@@ -503,6 +503,7 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
 
     def fake_api(token, method, path, payload=None):
         api_calls.append((token, method, path, payload))
+        actions.append(("api", method, path))
         if method == "GET" and path.endswith("/token"):
             return "eyJ-new-tunnel-token"
         if method == "GET" and path.endswith("/tunnel-1"):
@@ -528,9 +529,12 @@ def test_rotate_replaces_token_and_verifies_new_connector(tmp_path, monkeypatch)
     assert api_calls[2][1:] == ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-1/connections", None)
     assert api_calls[3][1:3] == ("GET", "/accounts/account-1/cfd_tunnel/tunnel-1")
     assert remote_access.TOKEN_FILE.read_text() == "eyJ-new-tunnel-token"
+    patch_index = next(i for i, action in enumerate(actions) if action[:2] == ("api", "PATCH"))
+    token_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1] == "GET" and action[2].endswith("/token"))
     stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
+    cleanup_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1] == "DELETE")
     start_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "start"])
-    assert stop_index < start_index
+    assert patch_index < token_index < stop_index < cleanup_index < start_index
     assert ("public-check", "runners.example.com") in actions
 
 
