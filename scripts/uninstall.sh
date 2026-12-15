@@ -6,11 +6,19 @@ DIR="/opt/selfhosted-runner-kit"
 [[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
 read -rp "Remove panel and managed runners? [y/N] " answer
 [[ "$answer" == [yY] ]] || exit 0
-if [[ -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service ]]; then
+if [[ -f /etc/cloudflared/selfhosted-runner-kit.json ]]; then
+  read -rp "Also remove the Cloudflare Access app, DNS record and tunnel? [y/N] " remove_cloud
+  if [[ "$remove_cloud" == [yY] ]]; then
+    python3 "$DIR/scripts/remote_access.py" remove
+  else
+    systemctl disable --now selfhosted-runner-kit-tunnel.service 2>/dev/null || true
+    rm -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service /etc/cloudflared/tunnel.token
+    echo "Cloudflare resources were retained. State remains at /etc/cloudflared/selfhosted-runner-kit.json; rerun the Runner Kit remote_access.py remove command after reinstalling to clean them up."
+    systemctl daemon-reload
+  fi
+elif [[ -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service ]]; then
   systemctl disable --now selfhosted-runner-kit-tunnel.service 2>/dev/null || true
-  rm -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service
-  rm -f /etc/cloudflared/tunnel.token
-  rmdir /etc/cloudflared 2>/dev/null || true
+  rm -f /etc/systemd/system/selfhosted-runner-kit-tunnel.service /etc/cloudflared/tunnel.token
   systemctl daemon-reload
 fi
 systemctl disable --now selfhosted-runner-kit-prune.timer selfhosted-runner-kit-update.path 2>/dev/null || true
