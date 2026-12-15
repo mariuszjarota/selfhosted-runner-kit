@@ -565,14 +565,24 @@ def rotate() -> None:
         token = ""
         raise SetupError("Could not stop the local tunnel service; the token was not rotated.")
 
+    old_token = TOKEN_FILE.read_text(encoding="utf-8").strip()
+    if not old_token:
+        raise SetupError("The current tunnel token file is empty; refusing to rotate an unverified credential.")
     new_secret = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
     tunnel_path = f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}"
     try:
         api_request(token, "PATCH", tunnel_path, {"tunnel_secret": new_secret})
         delete_cloudflare_resource(token, tunnel_path + "/connections")
-        new_token = api_request(token, "GET", tunnel_path + "/token")
-        if not isinstance(new_token, str) or not new_token.startswith("eyJ") or any(character.isspace() for character in new_token):
-            raise SetupError("Cloudflare returned an invalid token after rotation. The connector remains stopped; rerun rotate to recover.")
+        new_token = ""
+        for attempt in range(5):
+            candidate = api_request(token, "GET", tunnel_path + "/token")
+            if isinstance(candidate, str) and candidate.startswith("eyJ") and not any(character.isspace() for character in candidate) and candidate != old_token:
+                new_token = candidate
+                break
+            if attempt < 4:
+                time.sleep(1)
+        if not new_token:
+            raise SetupError("Cloudflare did not return a changed tunnel token after rotation. The connector remains stopped; rerun rotate to recover.")
         atomic_secret(TOKEN_FILE, new_token)
     except Exception as exc:
         token = ""
@@ -596,6 +606,7 @@ def rotate() -> None:
     verify_panel_secure_cookie()
     verify_public_access(state["hostname"])
     token = ""
+    old_token = ""
     new_token = ""
     new_secret = ""
     print("Cloudflare Tunnel token rotated, old connections disconnected, and the new connector verified healthy.")
