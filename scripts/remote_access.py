@@ -9,7 +9,6 @@ import getpass
 import json
 import os
 import re
-import shutil
 import ssl
 import subprocess
 import sys
@@ -199,9 +198,9 @@ def run(command: list[str], *, check: bool = True, cwd: Path | None = None) -> s
 
 
 def write_service() -> None:
-    cloudflared = shutil.which("cloudflared") or "/usr/bin/cloudflared"
+    cloudflared = "/usr/bin/cloudflared"
     if not Path(cloudflared).is_file():
-        raise SetupError("cloudflared is not installed. Install it from Cloudflare's signed APT repository first.")
+        raise SetupError("cloudflared is not installed at /usr/bin/cloudflared. Install it from Cloudflare's signed APT repository first.")
     content = f"""[Unit]
 Description=Self-hosted Runner Kit Cloudflare Tunnel
 Wants=network-online.target docker.service
