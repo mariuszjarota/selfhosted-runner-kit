@@ -195,6 +195,10 @@ def test_cloudflare_provisioning_failure_rolls_back_created_tunnel(tmp_path, mon
     else:
         raise AssertionError("Provisioning failure was not surfaced")
     assert ("DELETE", "/accounts/account-1/cfd_tunnel/tunnel-created") in calls
+    stop_index = next(i for i, action in enumerate(actions) if action[0] == "run" and action[1][:2] == ["systemctl", "stop"])
+    cleanup_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/connections"))
+    tunnel_delete_index = next(i for i, action in enumerate(actions) if action[0] == "api" and action[1].endswith("/tunnel-1"))
+    assert stop_index < cleanup_index < tunnel_delete_index
     assert not remote_access.TOKEN_FILE.exists()
     assert not remote_access.STATE_FILE.exists()
     assert "COOKIE_SECURE=false" in (remote_access.PANEL_DIR / ".env").read_text()
@@ -241,7 +245,8 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
     monkeypatch.setattr(remote_access, "SERVICE_FILE", tmp_path / "systemd" / "tunnel.service")
     monkeypatch.setattr(remote_access, "PANEL_DIR", tmp_path / "panel")
     monkeypatch.setattr(remote_access.os, "chown", lambda *_args: None)
-    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""))
+    actions = []
+    monkeypatch.setattr(remote_access, "run", lambda command, **_kwargs: actions.append(("run", command)) or subprocess.CompletedProcess(command, 0, "", ""))
     monkeypatch.setattr(remote_access.getpass, "getpass", lambda _prompt: "api-token")
     monkeypatch.setattr("builtins.input", lambda _prompt: "")
     remote_access.PANEL_DIR.mkdir()
@@ -254,7 +259,11 @@ def test_remove_deletes_only_resources_recorded_in_managed_state(tmp_path, monke
         "dns_record_id": "dns-1", "access_app_id": "app-1",
     }))
     deleted = []
-    monkeypatch.setattr(remote_access, "api_request", lambda _token, method, path, _payload=None: deleted.append((method, path)) or {})
+    def record_api(_token, method, path, _payload=None):
+        deleted.append((method, path))
+        actions.append(("api", path))
+        return {}
+    monkeypatch.setattr(remote_access, "api_request", record_api)
     remote_access.remove()
     assert deleted == [
         ("DELETE", "/accounts/account-1/access/apps/app-1"),
