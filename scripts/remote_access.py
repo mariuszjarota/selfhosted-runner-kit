@@ -106,6 +106,25 @@ def atomic_secret(path: Path, value: str) -> None:
         raise
 
 
+def save_state(account_id: str, zone_id: str, hostname: str, created: dict[str, str]) -> None:
+    state = {
+        "managed_by": "selfhosted-runner-kit",
+        "account_id": account_id,
+        "zone_id": zone_id,
+        "hostname": hostname,
+        **created,
+    }
+    atomic_secret(STATE_FILE, json.dumps(state, sort_keys=True))
+
+
+def delete_cloudflare_resource(token: str, path: str) -> None:
+    try:
+        api_request(token, "DELETE", path)
+    except SetupError as exc:
+        if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
+            raise
+
+
 def api_request(token: str, method: str, path: str, payload: dict | None = None):
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -299,6 +318,7 @@ def provision() -> None:
             raise SetupError("Cloudflare created no usable tunnel identifier; check the account and API response.")
         created["tunnel_id"] = tunnel["id"]
         tunnel_id = tunnel["id"]
+        save_state(account_id, zone_id, hostname, created)
         api_request(token, "PUT", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations", build_tunnel_config(hostname))
         dns = api_request(token, "POST", f"/zones/{zone_id}/dns_records", {
             "type": "CNAME", "name": hostname, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1
@@ -306,10 +326,12 @@ def provision() -> None:
         if not isinstance(dns, dict) or not dns.get("id"):
             raise SetupError("Cloudflare did not return the created DNS record identifier.")
         created["dns_record_id"] = dns["id"]
+        save_state(account_id, zone_id, hostname, created)
         access = api_request(token, "POST", f"/accounts/{account_id}/access/apps", build_access_app_payload(hostname, email))
         if not isinstance(access, dict) or not access.get("id"):
             raise SetupError("Cloudflare did not return the created Access application identifier.")
         created["access_app_id"] = access["id"]
+        save_state(account_id, zone_id, hostname, created)
         tunnel_token = api_request(token, "GET", f"/accounts/{account_id}/cfd_tunnel/{tunnel_id}/token")
         if not isinstance(tunnel_token, str) or not tunnel_token.startswith("eyJ") or any(character.isspace() for character in tunnel_token):
             raise SetupError("Cloudflare returned an invalid tunnel token.")
@@ -354,30 +376,39 @@ def provision() -> None:
         print("Sign in with the configured administrator identity, then use the Runner Kit password and enable panel TOTP.")
         print("The Cloudflare API token was used only in memory and was not stored on this server.")
     except Exception:
-        # Roll back only resources created during this invocation; never delete pre-existing DNS or Access objects.
+        # Roll back only resources created during this invocation. Delete DNS first
+        # so a failed DNS deletion never leaves an unprotected public hostname.
         try:
             run(["systemctl", "disable", "--now", SERVICE], check=False)
-            SERVICE_FILE.unlink(missing_ok=True)
-            run(["systemctl", "daemon-reload"], check=False)
         except Exception:
             pass
-        TOKEN_FILE.unlink(missing_ok=True)
-        STATE_FILE.unlink(missing_ok=True)
-        for key, endpoint in (
-            ("access_app_id", f"/accounts/{locals().get('account_id', '')}/access/apps/"),
-            ("dns_record_id", f"/zones/{locals().get('zone_id', '')}/dns_records/"),
-        ):
-            if key in created:
-                try:
-                    api_request(token, "DELETE", endpoint + created[key])
-                except Exception:
-                    print(f"WARNING: Cloudflare cleanup failed for {key}; remove that resource from the dashboard.", file=sys.stderr)
-        if "tunnel_id" in created:
+        cleanup_error = None
+        try:
+            if "dns_record_id" in created:
+                delete_cloudflare_resource(token, f"/zones/{zone_id}/dns_records/{created['dns_record_id']}")
+            if "access_app_id" in created:
+                delete_cloudflare_resource(token, f"/accounts/{account_id}/access/apps/{created['access_app_id']}")
+            if "tunnel_id" in created:
+                delete_cloudflare_resource(token, f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}/connections")
+                delete_cloudflare_resource(token, f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}")
+        except Exception as exc:
+            cleanup_error = exc
+        if cleanup_error:
             try:
-                api_request(token, "DELETE", f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}/connections")
-                api_request(token, "DELETE", f"/accounts/{account_id}/cfd_tunnel/{created['tunnel_id']}")
+                save_state(account_id, zone_id, hostname, created)
             except Exception:
-                print("WARNING: Cloudflare tunnel cleanup failed; remove the tunnel and its connections from the dashboard.", file=sys.stderr)
+                pass
+            print(
+                "WARNING: Cloudflare rollback was incomplete. The root-only state file was retained when possible; "
+                "retry with sudo bash /opt/selfhosted-runner-kit/scripts/remote-access.sh remove. "
+                f"Cleanup error: {cleanup_error}",
+                file=sys.stderr,
+            )
+        else:
+            TOKEN_FILE.unlink(missing_ok=True)
+            STATE_FILE.unlink(missing_ok=True)
+            SERVICE_FILE.unlink(missing_ok=True)
+            run(["systemctl", "daemon-reload"], check=False)
         raise
     finally:
         token = ""
@@ -410,35 +441,23 @@ def remove() -> None:
     if not token:
         raise SetupError("Cloudflare API token is required to remove provider resources safely.")
     keep_secure_cookie = input("Keep COOKIE_SECURE=true for another HTTPS reverse proxy? [y/N] ").strip().lower() in {"y", "yes"}
-    errors = []
-    for path in (
-        f"/accounts/{state['account_id']}/access/apps/{state['access_app_id']}",
-        f"/zones/{state['zone_id']}/dns_records/{state['dns_record_id']}",
-    ):
-        try:
-            api_request(token, "DELETE", path)
-        except SetupError as exc:
-            if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
-                errors.append(str(exc))
-    if errors:
-        token = ""
-        raise SetupError("Cloudflare Access/DNS cleanup was incomplete; the connector remains running and local state is retained for retry. " + " | ".join(errors))
+    # Remove the DNS route before the Access application. If DNS deletion fails,
+    # keep the Access policy in place so the public hostname is never left unprotected.
+    if state.get("dns_record_id"):
+        delete_cloudflare_resource(token, f"/zones/{state['zone_id']}/dns_records/{state['dns_record_id']}")
+    if state.get("access_app_id"):
+        delete_cloudflare_resource(token, f"/accounts/{state['account_id']}/access/apps/{state['access_app_id']}")
 
-    # A tunnel cannot be deleted while it has active connections. Stop the local
-    # connector, explicitly clean up its connection records, then delete the tunnel.
-    run(["systemctl", "stop", SERVICE], check=False)
-    for path in (
-        f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}/connections",
-        f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}",
-    ):
-        try:
-            api_request(token, "DELETE", path)
-        except SetupError as exc:
-            if "HTTP 404" not in str(exc) and "not found" not in str(exc).lower():
-                errors.append(str(exc))
+    # A tunnel cannot be deleted while it has active connections.
+    if SERVICE_FILE.exists():
+        stopped = run(["systemctl", "stop", SERVICE], check=False)
+        if stopped.returncode:
+            token = ""
+            raise SetupError("Could not stop the local tunnel service; DNS and Access were removed, but tunnel state/credentials were retained for retry.")
+    if state.get("tunnel_id"):
+        delete_cloudflare_resource(token, f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}/connections")
+        delete_cloudflare_resource(token, f"/accounts/{state['account_id']}/cfd_tunnel/{state['tunnel_id']}")
     token = ""
-    if errors:
-        raise SetupError("Cloudflare tunnel cleanup was incomplete; the local connector is stopped and state/credentials are retained for retry. " + " | ".join(errors))
     run(["systemctl", "disable", "--now", SERVICE], check=False)
     SERVICE_FILE.unlink(missing_ok=True)
     TOKEN_FILE.unlink(missing_ok=True)
