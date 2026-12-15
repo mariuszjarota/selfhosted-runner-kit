@@ -345,7 +345,7 @@ def provision() -> None:
         else:
             raise SetupError("The local panel did not become healthy at 127.0.0.1:8080 within 60 seconds.")
         print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
-        print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access Apps and Policies Edit; Identity Providers Read; Zone: DNS Edit and Zone Read.")
+        print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access: Apps and Policies Edit; Access: Organizations, Identity Providers, and Groups Read; Zone: DNS Edit and Zone Read.")
         zone, hostname, email = validate_inputs(
             input("Cloudflare zone (for example example.com): "),
             input("Public hostname (for example runners.example.com): "),
