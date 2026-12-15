@@ -4,7 +4,6 @@ exec python3 "$0" "$@"
 ":"""
 # Copyright (C) 2026 Mariusz Jarota
 # SPDX-License-Identifier: GPL-2.0
-"""Provision and remove the Runner Kit Cloudflare Tunnel integration."""
 from __future__ import annotations
 
 import fcntl
