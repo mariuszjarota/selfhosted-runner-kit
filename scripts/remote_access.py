@@ -324,8 +324,13 @@ def provision() -> None:
         raise SetupError("Could not enable secure session cookies and recreate the panel. Remote access was not provisioned.")
 
     try:
-        if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode:
-            raise SetupError("The local panel is not healthy at 127.0.0.1:8080. Start it before remote setup.")
+        for attempt in range(20):
+            if run(["curl", "--fail", "--silent", "--show-error", "--max-time", "5", f"{ORIGIN}/healthz"], check=False).returncode == 0:
+                break
+            if attempt < 19:
+                time.sleep(3)
+        else:
+            raise SetupError("The local panel did not become healthy at 127.0.0.1:8080 within 60 seconds.")
         print("Cloudflare setup provisions the tunnel, hostname route, DNS record and Access policy automatically.")
         print("Create a scoped API token with: Account: Cloudflare Tunnel Edit; Access Apps and Policies Edit; Identity Providers Read; Zone: DNS Edit and Zone Read.")
         zone, hostname, email = validate_inputs(
