@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "label": "Dependency vulnerabilities",
-  "message": "clean \u00b7 2026-12-21 05:26 UTC",
-  "color": "brightgreen",
-  "status": "passed",
-  "checked_at": "2026-12-21T05:26:59Z"
+  "message": "1 finding(s) \u00b7 2026-12-28 05:34 UTC",
+  "color": "orange",
+  "status": "findings",
+  "checked_at": "2026-12-28T05:34:59Z"
 }
